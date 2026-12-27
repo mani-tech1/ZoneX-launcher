@@ -82,11 +82,9 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     private val hintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE60E0E10.toInt() }
     private val hintStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d; color = 0x2EFFFFFF }
 
-    // transient snap guide coordinates shown while dragging/resizing
+    // purely visual guide line coordinates shown while dragging/resizing
     private var snapX: Float? = null
     private var snapY: Float? = null
-    private var lastSnapX: Float? = null
-    private var lastSnapY: Float? = null
 
     private var mode = 0
     private var cx = 0
@@ -444,19 +442,19 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                 val min = (if (s is Widget) 60 else 48) * d
                 if (mode == 1) {
                     s.l += dx; s.r += dx; s.t += dy; s.b += dy
-                    applySnapMove(s)
+                    updateGuidesMove(s)
                 } else if (mode == 2) {
                     val mw = maxOf(min, s.minW); val mh = maxOf(min, s.minH)
                     if (s.resH) { if (cx == 0) s.l = minOf(s.l + dx, s.r - mw) else s.r = maxOf(s.r + dx, s.l + mw) }
                     if (s.resV) { if (cy == 0) s.t = minOf(s.t + dy, s.b - mh) else s.b = maxOf(s.b + dy, s.t + mh) }
-                    applySnapResize(s, mw, mh)
+                    updateGuidesResize(s)
                 }
                 if (s is NativeWidget) onNativeGeom?.invoke(s, false)
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(setRun); removeCallbacks(advRun)
-                snapX = null; snapY = null; lastSnapX = null; lastSnapY = null
+                snapX = null; snapY = null
                 if (e.actionMasked == MotionEvent.ACTION_UP && holdLevel >= 2) { finishHold(); return true }
                 val sn = selBox
                 if (sn is NativeWidget && mode != 0) onNativeGeom?.invoke(sn, true)
@@ -551,45 +549,34 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         return out
     }
 
-    private fun applySnapMove(s: Box) {
+    /** Updates visual guide lines only; never modifies box position or size. */
+    private fun updateGuidesMove(s: Box) {
         val tol = 7 * d
-        val tx = snapTargetsX(s)
-        val ty = snapTargetsY(s)
         var bestDx = Float.MAX_VALUE; var gx: Float? = null
         val bx = listOf(s.l, (s.l + s.r) / 2f, s.r)
-        for (t in tx) for (v in bx) {
-            val diff = t - v
-            if (abs(diff) < tol && abs(diff) < abs(bestDx)) { bestDx = diff; gx = t }
+        for (t in snapTargetsX(s)) for (v in bx) {
+            val diff = abs(t - v)
+            if (diff < tol && diff < bestDx) { bestDx = diff; gx = t }
         }
-        if (gx != null) { s.l += bestDx; s.r += bestDx }
         var bestDy = Float.MAX_VALUE; var gy: Float? = null
         val by = listOf(s.t, (s.t + s.b) / 2f, s.b)
-        for (t in ty) for (v in by) {
-            val diff = t - v
-            if (abs(diff) < tol && abs(diff) < abs(bestDy)) { bestDy = diff; gy = t }
+        for (t in snapTargetsY(s)) for (v in by) {
+            val diff = abs(t - v)
+            if (diff < tol && diff < bestDy) { bestDy = diff; gy = t }
         }
-        if (gy != null) { s.t += bestDy; s.b += bestDy }
-        if ((gx != null && gx != lastSnapX) || (gy != null && gy != lastSnapY)) {
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
-        snapX = gx; snapY = gy; lastSnapX = gx; lastSnapY = gy
+        snapX = gx; snapY = gy
     }
 
-    private fun applySnapResize(s: Box, mw: Float, mh: Float) {
+    /** Updates visual guide lines only; never modifies box bounds during resize. */
+    private fun updateGuidesResize(s: Box) {
         val tol = 7 * d
         var gx: Float? = null
         if (s.resH) {
             val curX = if (cx == 0) s.l else s.r
             var best = Float.MAX_VALUE
             for (t in snapTargetsX(s)) {
-                val diff = t - curX
-                if (abs(diff) < tol && abs(diff) < abs(best)) { best = diff; gx = t }
-            }
-            val gxv = gx
-            if (gxv != null) {
-                if (cx == 0 && s.r - gxv >= mw) s.l = gxv
-                else if (cx == 1 && gxv - s.l >= mw) s.r = gxv
-                else gx = null
+                val diff = abs(t - curX)
+                if (diff < tol && diff < best) { best = diff; gx = t }
             }
         }
         var gy: Float? = null
@@ -597,17 +584,11 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             val curY = if (cy == 0) s.t else s.b
             var best = Float.MAX_VALUE
             for (t in snapTargetsY(s)) {
-                val diff = t - curY
-                if (abs(diff) < tol && abs(diff) < abs(best)) { best = diff; gy = t }
-            }
-            val gyv = gy
-            if (gyv != null) {
-                if (cy == 0 && s.b - gyv >= mh) s.t = gyv
-                else if (cy == 1 && gyv - s.t >= mh) s.b = gyv
-                else gy = null
+                val diff = abs(t - curY)
+                if (diff < tol && diff < best) { best = diff; gy = t }
             }
         }
-        snapX = gx; snapY = gy; lastSnapX = gx; lastSnapY = gy
+        snapX = gx; snapY = gy
     }
 
     private fun drawSnapGuides(c: Canvas, w: Float, h: Float) {
