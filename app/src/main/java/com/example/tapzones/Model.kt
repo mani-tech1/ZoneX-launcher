@@ -23,7 +23,7 @@ class NativeWidget(l: Float, t: Float, r: Float, b: Float, page: Int, val id: In
 }
 
 class Zone(l: Float, t: Float, r: Float, b: Float,
-           var dbl: String? = null, var sgl: String? = null, page: Int = 0, var lng: String? = null) : Box(l, t, r, b, page)
+           var dbl: String? = null, var sgl: String? = null, page: Int = 0, var app: String? = null) : Box(l, t, r, b, page)
 
 class Widget(l: Float, t: Float, r: Float, b: Float, page: Int = 0, var type: Int = 0, var style: Int = 5) : Box(l, t, r, b, page) {
     var c1 = 0

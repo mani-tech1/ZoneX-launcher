@@ -7,6 +7,8 @@ import android.app.Activity
 import android.graphics.*
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -52,11 +54,16 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     private val prefs = a.getSharedPreferences("zones", 0)
     private val pm = a.packageManager
     private val icons = HashMap<String, Drawable?>()
+    private val labels = HashMap<String, String>()
     private val slop = ViewConfiguration.get(a).scaledTouchSlop
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F4F5.toInt(); textSize = 11 * d; typeface = medium() }
+    private val nameP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF4F4F5.toInt(); textSize = 11.5f * d; typeface = regular()
+        textAlign = Paint.Align.CENTER; setShadowLayer(4f, 0f, 1f, 0xAA000000.toInt())
+    }
     private val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB80A0A0C.toInt() }
     private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFF4F4F5.toInt() }
     private val handleRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
@@ -92,7 +99,6 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     private var moved = false
     private var holdFired = false
     private var holdLevel = 0
-    private var lngZone: Zone? = null
     private var lastZone: Zone? = null
     private var lastTime = 0L
     private var pending: Runnable? = null
@@ -132,16 +138,6 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         clearTrail()
         hintText = null; invalidate()
         onAdvCue?.invoke()
-    }
-    private val lngRun = Runnable {
-        val p = lngZone?.lng
-        if (p != null) {
-            cancelHolds()
-            holdFired = true; holdLevel = 0
-            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            clearTrail()
-            open(p)
-        }
     }
 
     init { cam.setLocation(0f, 0f, -20f); load() }
@@ -205,7 +201,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
 
     // ---------- basics ----------
     private fun cancelHolds() {
-        removeCallbacks(editRun); removeCallbacks(setRun); removeCallbacks(advRun); removeCallbacks(lngRun)
+        removeCallbacks(editRun); removeCallbacks(setRun); removeCallbacks(advRun)
     }
     private fun clearTrail() { drawing = false; trail.reset(); pts.clear(); invalidate() }
     private fun endVt() { vt?.recycle(); vt = null }
@@ -287,11 +283,21 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         try { pm.getApplicationIcon(pkg) } catch (e: Exception) { null }
     }
 
+    private fun label(pkg: String): String = labels.getOrPut(pkg) {
+        try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (e: Exception) { "" }
+    }
+
     private fun tap(x: Float, y: Float) {
         val z = hit(x, y)
         val now = SystemClock.uptimeMillis()
         val dt = cfg.i("dt_ms", 300).toLong()
         if (z == null) { pending?.let { removeCallbacks(it) }; pending = null; lastZone = null; return }
+        val normalApp = z.app
+        if (normalApp != null) {
+            pending?.let { removeCallbacks(it) }; pending = null; lastZone = null
+            open(normalApp)
+            return
+        }
         if (z === lastZone && now - lastTime < dt) {
             pending?.let { removeCallbacks(it) }; pending = null; lastZone = null
             z.dbl?.let { open(it) }
@@ -330,8 +336,6 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                 drawing = z == null && cfg.b("g_on", true)
                 pts.clear(); if (drawing) pts.add(PointF(e.x, e.y))
                 pathLen = 0f; lpx = e.x; lpy = e.y; trail.reset(); trail.moveTo(e.x, e.y)
-                lngZone = z
-                if (z?.lng != null) postDelayed(lngRun, 500)
                 val he = cfg.i("hold_edit", 1000)
                 val hs = maxOf(cfg.i("hold_set", 5000), he + 500)
                 postDelayed(editRun, he.toLong())
@@ -494,6 +498,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                 ClockDraw.draw(c, wd, wr, cal, batt, d)
             }
             if (edit || cfg.b("z_vis", false)) drawZones(c, pg)
+            drawNormalApps(c, pg)
             if (edit) drawWidgetFrames(c, pg)
             c.restoreToCount(saved)
         }
@@ -677,7 +682,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         fill.color = withAlpha(acc, cfg.i("z_alpha", 25) * 255 / 100)
         val ic = (34 * d).toInt()
         for (z in zones) {
-            if (z.page != pg) continue
+            if (z.page != pg || z.app != null) continue
             val isSel = edit && z === selBox
             val r = RectF(z.l, z.t, z.r, z.b)
             c.drawRoundRect(r, 16 * d, 16 * d, fill)
@@ -687,13 +692,13 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             c.save(); c.clipRect(r)
             var x = (z.l + 10 * d).toInt()
             val y = (z.t + 10 * d).toInt()
-            if (edit && z.dbl == null && z.sgl == null && z.lng == null) {
+            if (edit && z.dbl == null && z.sgl == null) {
                 txt.textAlign = Paint.Align.CENTER
                 txt.color = 0xCCF4F4F5.toInt()
                 c.drawText("Tap to assign", r.centerX(), r.centerY() + 4 * d, txt)
                 txt.textAlign = Paint.Align.LEFT
             }
-            listOf("2×" to z.dbl, "1×" to z.sgl, "L" to z.lng).forEach { (tag, pkg) ->
+            listOf("2×" to z.dbl, "1×" to z.sgl).forEach { (tag, pkg) ->
                 if (pkg != null) {
                     icon(pkg)?.let { dr -> dr.setBounds(x, y, x + ic, y + ic); dr.draw(c) }
                     if (edit) {
@@ -715,6 +720,46 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         }
     }
 
+    private fun drawNormalApps(c: Canvas, pg: Int) {
+        val selAcc = cfg.color("accent", 1)
+        val targetSz = cfg.i("dr_icon", 56) * d
+        val showNames = cfg.b("dr_names", true)
+        val labelGap = 6 * d
+        val fm = nameP.fontMetrics
+        val labelH = if (showNames) (fm.descent - fm.ascent) + labelGap else 0f
+        for (z in zones) {
+            val pkg = z.app ?: continue
+            if (z.page != pg) continue
+            val isSel = edit && z === selBox
+            val rw = z.r - z.l; val rh = z.b - z.t
+            val maxIcon = minOf(rw - 8 * d, rh - labelH - 8 * d).coerceAtLeast(16 * d)
+            val sz = minOf(targetSz, maxIcon)
+            val totalH = sz + labelH
+            val cx = (z.l + z.r) / 2f
+            val top = (z.t + z.b - totalH) / 2f
+            if (isSel) {
+                wr.set(z.l, z.t, z.r, z.b)
+                line.color = selAcc
+                line.strokeWidth = 2f * d
+                c.drawRoundRect(wr, 16 * d, 16 * d, line)
+            }
+            icon(pkg)?.let { dr ->
+                dr.setBounds((cx - sz / 2f).toInt(), top.toInt(), (cx + sz / 2f).toInt(), (top + sz).toInt())
+                dr.draw(c)
+            }
+            if (showNames) {
+                val raw = label(pkg)
+                if (raw.isNotEmpty()) {
+                    val maxTw = (rw - 4 * d).coerceAtLeast(sz)
+                    val shown = TextUtils.ellipsize(raw, nameP, maxTw, TextUtils.TruncateAt.END).toString()
+                    val baseY = top + sz + labelGap - fm.ascent
+                    c.drawText(shown, cx, baseY, nameP)
+                }
+            }
+            if (isSel) drawHandles(c, z.l, z.t, z.r, z.b, selAcc)
+        }
+    }
+
     // ---------- storage ----------
     fun save() {
         val arr = JSONArray()
@@ -722,7 +767,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             arr.put(JSONObject().put("l", it.l.toDouble()).put("t", it.t.toDouble())
                 .put("r", it.r.toDouble()).put("b", it.b.toDouble()).put("pg", it.page)
                 .put("dbl", it.dbl ?: JSONObject.NULL).put("sgl", it.sgl ?: JSONObject.NULL)
-                .put("lng", it.lng ?: JSONObject.NULL))
+                .put("app", it.app ?: JSONObject.NULL))
         }
         prefs.edit().putString("z", arr.toString()).apply()
         look.save()
@@ -740,7 +785,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                         if (o.isNull("dbl")) null else o.getString("dbl"),
                         if (o.isNull("sgl")) null else o.getString("sgl"),
                         o.optInt("pg", 0),
-                        if (o.isNull("lng")) null else o.optString("lng", "").ifEmpty { null }))
+                        if (o.isNull("app")) null else o.optString("app", "").ifEmpty { null }))
                 }
             } catch (e: Exception) { zones.clear() }
         }

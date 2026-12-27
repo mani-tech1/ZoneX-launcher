@@ -45,10 +45,10 @@ class MainActivity : Activity() {
     private lateinit var bHide: TextView
     private lateinit var bDbl: LinearLayout
     private lateinit var bSgl: LinearLayout
-    private lateinit var bLng: LinearLayout
+    private lateinit var bNorm: LinearLayout
     private lateinit var vDbl: TextView
     private lateinit var vSgl: TextView
-    private lateinit var vLng: TextView
+    private lateinit var vNorm: TextView
     private lateinit var bDel: TextView
     private lateinit var bWid: TextView
     private lateinit var bWdel: TextView
@@ -137,7 +137,7 @@ class MainActivity : Activity() {
         bHide.setTextColor(th.sub)
         bHide.background = rippleBg(Color.TRANSPARENT, th.ripple, 10f, d)
 
-        for (row in listOf(bDbl, bSgl, bLng)) {
+        for (row in listOf(bSgl, bDbl, bNorm)) {
             (row.getChildAt(0) as TextView).setTextColor(th.text)
             (row.getChildAt(1) as TextView).setTextColor(th.sub)
             row.background = rippleBg(Color.TRANSPARENT, th.ripple, 12f, d)
@@ -245,12 +245,18 @@ class MainActivity : Activity() {
         panelHead.addView(bHide)
         panel.addView(panelHead)
 
-        val pDbl = assignRow("Double-tap") { choose { p -> zv.sel?.dbl = p } }
-        bDbl = pDbl.first; vDbl = pDbl.second
-        val pSgl = assignRow("Single-tap") { choose { p -> zv.sel?.sgl = p } }
+        val pSgl = assignRow("Single Tap") {
+            choose { p -> zv.sel?.let { it.sgl = p; if (p != null) { it.dbl = null; it.app = null } } }
+        }
         bSgl = pSgl.first; vSgl = pSgl.second
-        val pLng = assignRow("Long-press") { choose { p -> zv.sel?.lng = p } }
-        bLng = pLng.first; vLng = pLng.second
+        val pDbl = assignRow("Double Tap") {
+            choose { p -> zv.sel?.let { it.dbl = p; if (p != null) { it.sgl = null; it.app = null } } }
+        }
+        bDbl = pDbl.first; vDbl = pDbl.second
+        val pNorm = assignRow("Normal App") {
+            choose { p -> zv.sel?.let { it.app = p; if (p != null) { it.sgl = null; it.dbl = null } } }
+        }
+        bNorm = pNorm.first; vNorm = pNorm.second
 
         dBot1 = View(this)
         dBot2 = View(this)
@@ -262,11 +268,11 @@ class MainActivity : Activity() {
         bNatDel = pillBtn("Remove app widget") { zv.deleteSelected() }
 
         panel.addView(dBot1, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(4), dp(4), dp(4), dp(2)) })
-        panel.addView(bDbl)
-        panel.addView(dBot2, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(12), 0, dp(12), 0) })
         panel.addView(bSgl)
+        panel.addView(dBot2, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(12), 0, dp(12), 0) })
+        panel.addView(bDbl)
         panel.addView(dBot3, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(12), 0, dp(12), 0) })
-        panel.addView(bLng)
+        panel.addView(bNorm)
         for (b in listOf(bDel, bWid, bWdel, bNatCfg, bNatDel)) {
             panel.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
@@ -433,24 +439,30 @@ class MainActivity : Activity() {
         val wd = zv.selW
         val nw = zv.selN
         val hasSel = z != null || wd != null || nw != null
+        val isNormal = z?.app != null
         hint.text = when {
+            isNormal -> "Normal app selected"
             z != null -> "Zone selected"
             wd != null -> "Widget selected"
             nw != null -> "App widget selected"
             else -> "Tap to select · Drag to move · Pull corners to resize"
         }
         dBot1.visibility = if (z != null) View.VISIBLE else View.GONE
-        dBot2.visibility = if (z != null) View.VISIBLE else View.GONE
-        dBot3.visibility = if (z != null) View.VISIBLE else View.GONE
+        dBot2.visibility = if (z != null && !isNormal) View.VISIBLE else View.GONE
+        dBot3.visibility = if (z != null && !isNormal) View.VISIBLE else View.GONE
         bNatDel.visibility = if (nw != null) View.VISIBLE else View.GONE
         bNatCfg.visibility = if (nw != null && canReconfigure(nw)) View.VISIBLE else View.GONE
         nativeLayer.editing = zv.edit; nativeLayer.selected = nw; nativeLayer.invalidate()
-        for (v in listOf(bDbl, bSgl, bLng, bDel)) v.visibility = if (z != null) View.VISIBLE else View.GONE
+        bSgl.visibility = if (z != null && !isNormal) View.VISIBLE else View.GONE
+        bDbl.visibility = if (z != null && !isNormal) View.VISIBLE else View.GONE
+        bNorm.visibility = if (z != null) View.VISIBLE else View.GONE
+        bDel.visibility = if (z != null) View.VISIBLE else View.GONE
+        bDel.text = if (isNormal) "Remove app" else "Delete zone"
         for (v in listOf(bWid, bWdel)) v.visibility = if (wd != null) View.VISIBLE else View.GONE
         if (z != null) {
-            vDbl.text = appLabel(this, z.dbl)
             vSgl.text = appLabel(this, z.sgl)
-            vLng.text = appLabel(this, z.lng)
+            vDbl.text = appLabel(this, z.dbl)
+            vNorm.text = appLabel(this, z.app)
         }
         if (hasSel) styleEditChrome()
     }
