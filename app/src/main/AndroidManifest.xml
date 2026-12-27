@@ -11,7 +11,7 @@
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
     </queries>
-    <application android:label="Tap Zones" android:allowBackup="true">
+    <application android:label="ZoneX" android:allowBackup="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,9 +1,9 @@
 package com.example.tapzones
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -12,12 +12,7 @@ import android.text.Editable
 import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
-import android.view.Gravity
-import android.view.KeyEvent
-import android.view.MotionEvent
-import android.view.View
-import android.view.ViewConfiguration
-import android.view.ViewGroup
+import android.view.*
 import android.view.animation.DecelerateInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -26,6 +21,7 @@ import kotlin.math.abs
 
 class App(val label: String, val pkg: String, val icon: Drawable) {
     val lower = label.lowercase()
+    val words = lower.split(' ', '-', '_', '.')
 }
 
 fun loadApps(a: Activity): List<App> {
@@ -66,15 +62,21 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
     private var lastScroll = 0L
     private var sig = ""
 
-    // tiny velocity estimator based on raw screen coordinates (the panel itself moves while dragging)
     private val sampleT = LongArray(6)
     private val sampleY = FloatArray(6)
     private var sampleN = 0
 
+    private lateinit var box: LinearLayout
+    private lateinit var handle: View
+    private lateinit var searchWrap: LinearLayout
+    private lateinit var searchIcon: FrameLayout
     private lateinit var et: EditText
-    private lateinit var grid: GridView
-    private lateinit var emptyTv: TextView
+    private lateinit var clearBtn: TextView
     private lateinit var xBtn: TextView
+    private lateinit var grid: GridView
+    private lateinit var emptyBox: LinearLayout
+    private lateinit var emptyTv: TextView
+    private lateinit var webBtn: TextView
 
     val isOpen get() = visibility == View.VISIBLE
 
@@ -93,7 +95,9 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
     }
 
     private val autoRun = Runnable {
-        if (isOpen && !closing && !launching && query.isNotEmpty() && shown.size == 1) launchApp(shown[0])
+        if (isOpen && !closing && !launching && query.isNotEmpty() && shown.size == 1 && shown[0].lower.startsWith(query)) {
+            launchApp(shown[0])
+        }
     }
 
     init {
@@ -111,6 +115,7 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(4), dp(10), dp(4), dp(10))
+            background = rippleBg(Color.TRANSPARENT, th.ripple, 14f, d)
             layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, itemH())
         }
         val iv = ImageView(a)
@@ -118,9 +123,10 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         var tv: TextView? = null
         if (cfg.b("dr_names", true)) {
             tv = TextView(a).apply {
-                textSize = 12f; setTextColor(th.text)
+                textSize = 11.5f; setTextColor(th.text)
+                typeface = regular()
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
+                gravity = Gravity.CENTER; setPadding(dp(2), dp(5), dp(2), 0)
             }
             box.addView(tv)
         }
@@ -129,14 +135,37 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
     }
 
     private fun build() {
-        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(30), dp(8), 0) }
-        val bar = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
+        box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
+
+        // subtle top drag handle pill
+        handle = View(a)
+        val handleWrap = LinearLayout(a).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(10))
+        }
+        handleWrap.addView(handle, LinearLayout.LayoutParams(dp(36), dp(4)))
+        box.addView(handleWrap)
+
+        // search bar row
+        val bar = LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(14), dp(6))
+        }
+        searchWrap = LinearLayout(a).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(2), dp(6), dp(2))
+        }
+        searchIcon = FrameLayout(a)
+        searchWrap.addView(searchIcon, LinearLayout.LayoutParams(dp(18), dp(18)))
         et = EditText(a).apply {
             hint = "Search apps"
+            textSize = 15f
+            typeface = regular()
+            background = null
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             isSingleLine = true
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            setPadding(dp(30), dp(14), dp(30), dp(14))
+            setPadding(dp(10), dp(11), dp(8), dp(11))
         }
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, x: Int, y: Int, z: Int) {}
@@ -149,18 +178,29 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
                 onSearchKey(); true
             } else false
         }
+        clearBtn = TextView(a).apply {
+            text = "×"; textSize = 18f; gravity = Gravity.CENTER
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            visibility = View.GONE
+            setOnClickListener { et.setText("") }
+        }
+        searchWrap.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
+        searchWrap.addView(clearBtn)
+
         xBtn = TextView(a).apply {
-            text = "✕"; textSize = 18f; gravity = Gravity.CENTER
-            setPadding(dp(22), dp(12), dp(22), dp(12))
+            text = "Done"; textSize = 13.5f; typeface = medium(); gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(6), dp(10))
             setOnClickListener { close() }
         }
-        bar.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(xBtn, LinearLayout.LayoutParams(-2, -2))
+        bar.addView(searchWrap, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(xBtn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
         box.addView(bar)
 
         grid = GridView(a).apply {
             selector = ColorDrawable(0)
             isScrollingCacheEnabled = false
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
             adapter = ad
         }
         grid.setOnItemClickListener { _, _, p, _ ->
@@ -173,15 +213,31 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
             }
             override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {}
         })
-        emptyTv = TextView(a).apply {
-            textSize = 14f; gravity = Gravity.CENTER
-            setPadding(dp(24), 0, dp(24), 0)
+
+        emptyBox = LinearLayout(a).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(28), 0, dp(28), dp(80))
             visibility = View.GONE
         }
+        emptyTv = TextView(a).apply {
+            textSize = 14.5f; gravity = Gravity.CENTER; typeface = regular()
+        }
+        webBtn = TextView(a).apply {
+            textSize = 13.5f; typeface = medium(); gravity = Gravity.CENTER
+            setPadding(dp(20), dp(11), dp(20), dp(11))
+            setOnClickListener {
+                val raw = et.text.toString().trim()
+                if (raw.isNotEmpty()) googleSearch(raw)
+            }
+        }
+        emptyBox.addView(emptyTv)
+        emptyBox.addView(webBtn, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(14) })
+
         val gb = FrameLayout(a)
         gb.addView(grid, LayoutParams(-1, -1))
-        gb.addView(emptyTv, LayoutParams(-1, -2, Gravity.CENTER))
-        box.addView(gb, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(6) })
+        gb.addView(emptyBox, LayoutParams(-1, -2, Gravity.CENTER))
+        box.addView(gb, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(4) })
         addView(box, LayoutParams(-1, -1))
     }
 
@@ -210,26 +266,42 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         all = (cache ?: emptyList()).filter { it.pkg !in hid }
     }
 
-    // ---------------- search ----------------
+    // ---------------- tiered search ----------------
     private fun onQueryChanged(raw: String) {
         removeCallbacks(autoRun)
+        clearBtn.visibility = if (raw.isEmpty()) View.GONE else View.VISIBLE
         val q = raw.trim().lowercase()
         val sw = cfg.s("vault_word", "").trim().lowercase()
         if (sw.isNotEmpty() && q == sw) { et.setText(""); onVault(); return }
         query = q
         applyFilter(true)
-        // a single match launches by itself after a short pause; any further typing cancels it
-        if (q.isNotEmpty() && shown.size == 1 && !closing && !launching) postDelayed(autoRun, 500)
+        // Auto-launch only on an unambiguous prefix match
+        if (q.isNotEmpty() && shown.size == 1 && shown[0].lower.startsWith(q) && !closing && !launching) {
+            postDelayed(autoRun, 500)
+        }
+    }
+
+    private fun matchRank(app: App, q: String): Int = when {
+        app.lower.startsWith(q) -> 0
+        app.words.any { it.startsWith(q) } -> 1
+        app.lower.contains(q) -> 2
+        else -> 99
     }
 
     private fun applyFilter(resetScroll: Boolean) {
-        shown = if (query.isEmpty()) all else all.filter { it.lower.startsWith(query) }
+        shown = if (query.isEmpty()) all
+        else all.map { it to matchRank(it, query) }
+            .filter { it.second < 99 }
+            .sortedWith(compareBy({ it.second }, { it.first.lower }))
+            .map { it.first }
         ad.notifyDataSetChanged()
         if (resetScroll) grid.setSelection(0)
         if (shown.isEmpty() && query.isNotEmpty()) {
-            emptyTv.text = "No app found for \u201C" + et.text.toString().trim() + "\u201D\nPress Search on the keyboard to search Google"
-            emptyTv.visibility = View.VISIBLE
-        } else emptyTv.visibility = View.GONE
+            val raw = et.text.toString().trim()
+            emptyTv.text = "No apps matching \u201C$raw\u201D"
+            webBtn.text = "Search web for \u201C$raw\u201D"
+            emptyBox.visibility = View.VISIBLE
+        } else emptyBox.visibility = View.GONE
     }
 
     private fun onSearchKey() {
@@ -243,12 +315,12 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         if (launching || closing) return
         var ok = false
         try {
-            a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
+            a.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q))
             ok = true
         } catch (e: Exception) { }
         if (!ok) {
             try {
-                a.startActivity(Intent(Intent.ACTION_WEB_SEARCH).putExtra(android.app.SearchManager.QUERY, q))
+                a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(q))))
                 ok = true
             } catch (e: Exception) { }
         }
@@ -272,24 +344,37 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
 
     private fun menu(app: App) {
         hideKb()
-        AlertDialog.Builder(a).setTitle(app.label)
-            .setItems(arrayOf("Hide from this list", "Make a zone for this app")) { _, i ->
-                if (i == 0) {
-                    cfg.setHidden(cfg.hidden() + app.pkg)
-                    all = all.filter { it.pkg != app.pkg }
-                    applyFilter(false)
-                } else onZone(app.pkg)
-            }.show()
+        UiDialogs.menu(a, cfg, app.label, listOf("Make a tap zone", "Hide from drawer")) { i ->
+            if (i == 0) onZone(app.pkg)
+            else {
+                cfg.setHidden(cfg.hidden() + app.pkg)
+                all = all.filter { it.pkg != app.pkg }
+                applyFilter(false)
+            }
+        }
     }
 
     // ---------------- open / close with finger-following animation ----------------
     private fun prepare() {
         th = Th(cfg.b("dark", true))
+        val accent = cfg.color("accent", 1)
         val alpha = cfg.i("dr_dim", 90) * 255 / 100
         setBackgroundColor((th.base and 0xFFFFFF) or (alpha shl 24))
-        et.setTextColor(th.text); et.setHintTextColor(th.sub); et.flat(th, 26, true)
-        xBtn.setTextColor(th.text); xBtn.flat(th, 22)
+        box.setPadding(0, sysTop(this), 0, 0)
+        grid.setPadding(dp(8), dp(4), dp(8), sysBot(this) + dp(24))
+        handle.background = roundedBg(th.lineStrong, 2f, d)
+        searchWrap.background = roundedBg(th.card, 14f, d, th.line, 1f)
+        searchIcon.removeAllViews()
+        searchIcon.addView(SearchIconView(a, th.sub), LayoutParams(-1, -1))
+        et.setTextColor(th.text); et.setHintTextColor(th.sub)
+        clearBtn.setTextColor(th.sub)
+        clearBtn.background = rippleBg(Color.TRANSPARENT, th.ripple, 14f, d)
+        xBtn.setTextColor(accent)
+        xBtn.background = rippleBg(Color.TRANSPARENT, th.ripple, 10f, d)
         emptyTv.setTextColor(th.sub)
+        webBtn.setTextColor(textOn(accent))
+        webBtn.background = rippleBg(accent, th.ripple, 18f, d)
+
         val s = cfg.i("dr_cols", 4).toString() + "|" + cfg.i("dr_icon", 56) + "|" + cfg.b("dr_names", true) + "|" + th.dark
         if (s != sig) { sig = s; grid.numColumns = cfg.i("dr_cols", 4); grid.adapter = ad }
         launching = false; closing = false
@@ -333,7 +418,6 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         settle(false, 0f)
     }
 
-    /** Called while the finger drags up on the home screen: the drawer follows the finger. */
     fun dragOpen(offset: Float) {
         if (!dragOpening) {
             animate().cancel()
@@ -347,7 +431,6 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         alpha = (offset / (screenH * 0.45f)).coerceIn(0f, 1f)
     }
 
-    /** Finger lifted (or the gesture was cancelled/reversed) after dragOpen. */
     fun endOpenDrag(vy: Float, cancel: Boolean) {
         if (!dragOpening) return
         dragOpening = false
@@ -356,7 +439,7 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         settle(up, abs(vy))
     }
 
-    // ---------------- swipe down to close (finger-following) ----------------
+    // ---------------- swipe down to close ----------------
     private fun addSample(y: Float, t: Long) {
         if (sampleN == sampleT.size) {
             for (i in 1 until sampleT.size) { sampleT[i - 1] = sampleT[i]; sampleY[i - 1] = sampleY[i] }

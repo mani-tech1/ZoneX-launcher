@@ -7,13 +7,14 @@ import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Typeface
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import kotlin.math.PI
-import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
-class SurpriseView(a: Activity) : View(a) {
+/** Restrained OLED reveal when the hidden hold gesture unlocks Advanced mode. */
+class SurpriseView(a: Activity, private val cfg: Cfg) : View(a) {
     private val d = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var t = 0f
@@ -24,48 +25,51 @@ class SurpriseView(a: Activity) : View(a) {
     fun play(ms: Long) {
         anim?.cancel()
         visibility = VISIBLE
-        val va = ValueAnimator.ofFloat(0f, 1f)
-        va.duration = ms
-        va.addUpdateListener { t = it.animatedValue as Float; invalidate() }
-        va.addListener(object : AnimatorListenerAdapter() {
-            override fun onAnimationEnd(animation: Animator) { visibility = GONE }
-        })
-        anim = va
-        va.start()
+        anim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ms
+            interpolator = DecelerateInterpolator(1.2f)
+            addUpdateListener { t = it.animatedValue as Float; invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) { visibility = GONE }
+            })
+            start()
+        }
     }
-
-    private fun withA(c: Int, a: Int) = Color.argb(a.coerceIn(0, 255), Color.red(c), Color.green(c), Color.blue(c))
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2; val cy = h / 2
+        val accent = cfg.color("accent", 1)
         val env = sin(PI * t).toFloat().coerceIn(0f, 1f)
-        c.drawColor(Color.argb((env * 190).toInt(), 8, 10, 20))
+        c.drawColor(Color.argb((env * 215).toInt(), 0, 0, 0))
+
+        // single quiet expanding hairline ring
+        val ringT = t.coerceIn(0f, 1f)
+        val maxR = min(w, h) * 0.42f
         p.style = Paint.Style.STROKE
-        for (i in 0..2) {
-            val tt = (t * 1.25f - i * 0.18f).coerceIn(0f, 1f)
-            if (tt <= 0f || tt >= 1f) continue
-            p.strokeWidth = (6 - i * 1.5f) * d
-            p.color = Color.argb(((1f - tt) * 255).toInt(), 41, 182, 246)
-            c.drawCircle(cx, cy, tt * h * 0.55f, p)
-        }
+        p.strokeWidth = 1.5f * d
+        p.color = withAlpha(accent, ((1f - ringT) * 210).toInt())
+        c.drawCircle(cx, cy, (0.28f + 0.72f * ringT) * maxR, p)
+
+        // clean centered typography
         p.style = Paint.Style.FILL
-        val pt = (t * 1.1f).coerceIn(0f, 1f)
-        for (i in 0 until 28) {
-            val ang = i * 2 * PI / 28
-            val rr = pt * h * (0.18f + (i % 5) * 0.07f)
-            p.color = withA(PALETTE[i % PALETTE.size], ((1f - pt) * 255).toInt())
-            c.drawCircle(cx + cos(ang).toFloat() * rr, cy + sin(ang).toFloat() * rr, 4 * d * (1f - pt * 0.5f), p)
-        }
-        val ta = if (t < 0.2f) t / 0.2f else if (t > 0.8f) (1f - t) / 0.2f else 1f
-        val sc = 0.7f + 0.3f * minOf(1f, t / 0.3f)
+        val ta = when {
+            t < 0.22f -> t / 0.22f
+            t > 0.78f -> (1f - t) / 0.22f
+            else -> 1f
+        }.coerceIn(0f, 1f)
+        val shiftY = (1f - ta) * 6 * d
+
         p.textAlign = Paint.Align.CENTER
-        p.typeface = Typeface.create("sans-serif", Typeface.BOLD)
-        p.textSize = 34 * d * sc
-        p.color = Color.argb((ta * 255).toInt(), 255, 255, 255)
-        c.drawText("You found it!", cx, cy, p)
-        p.typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        p.textSize = 15 * d
-        p.color = Color.argb((ta * 255).toInt(), 41, 182, 246)
-        c.drawText("Advanced mode unlocked", cx, cy + 34 * d, p)
+        p.typeface = medium()
+        p.textSize = 26 * d
+        p.color = Color.argb((ta * 245).toInt(), 244, 244, 245)
+        c.drawText("Advanced", cx, cy - 4 * d + shiftY, p)
+
+        p.typeface = regular()
+        p.textSize = 13 * d
+        p.letterSpacing = 0.08f
+        p.color = withAlpha(accent, (ta * 230).toInt())
+        c.drawText("UNLOCKED", cx, cy + 20 * d + shiftY, p)
+        p.letterSpacing = 0f
     }
 }

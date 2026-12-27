@@ -3,6 +3,7 @@ package com.example.tapzones
 import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetProviderInfo
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
@@ -17,12 +18,10 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
 import kotlin.math.abs
 
 const val WIDGET_HOST_ID = 0x5A4F
 
-/** The AppWidgetHost for ZoneX. Rebuilds a widget view when its provider app is updated. */
 class ZHost(private val m: MainActivity) : AppWidgetHost(m, WIDGET_HOST_ID) {
     override fun onProviderChanged(appWidgetId: Int, appWidget: AppWidgetProviderInfo?) {
         super.onProviderChanged(appWidgetId, appWidget)
@@ -30,7 +29,6 @@ class ZHost(private val m: MainActivity) : AppWidgetHost(m, WIDGET_HOST_ID) {
     }
 }
 
-/** Copies the resize rules from the provider (resize mode and minimum resize size). */
 fun NativeWidget.applyInfo(info: AppWidgetProviderInfo) {
     resH = (info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL) != 0
     resV = (info.resizeMode and AppWidgetProviderInfo.RESIZE_VERTICAL) != 0
@@ -38,11 +36,6 @@ fun NativeWidget.applyInfo(info: AppWidgetProviderInfo) {
     minH = if (resV) maxOf(info.minResizeHeight, 0).toFloat() else 0f
 }
 
-/**
- * Full-screen layer that holds the real AppWidgetHostViews. It sits above the zone canvas.
- * Normal mode: touches reach the widgets (a long press on a widget enters edit mode).
- * Edit mode: touches are passed down to the zone canvas so widgets can be moved and resized.
- */
 class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
     class Item(val n: NativeWidget, var view: View)
 
@@ -58,7 +51,8 @@ class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
     private var stolen = false
     private val rect = RectF()
     private val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFFF.toInt() }
+    private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFF4F4F5.toInt() }
+    private val handleRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
     private val longRun = Runnable { stolen = true; onLongPress?.invoke() }
 
     private fun lpFor(n: NativeWidget): LayoutParams =
@@ -95,7 +89,6 @@ class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
         applyTf(pos)
     }
 
-    /** Applies the screen-change effect (cube, zoom, ...) to every widget, like the custom widgets. */
     fun applyTf(p: Float) {
         pos = p
         val dm = resources.displayMetrics
@@ -128,8 +121,6 @@ class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
             MotionEvent.ACTION_DOWN -> {
                 sx = e.x; sy = e.y; stolen = false
                 removeCallbacks(longRun)
-                // only start the long-press timer when the finger is really on a widget; otherwise
-                // this layer never sees the UP event and the timer would fire on its own later
                 if (hitsWidget(e.x, e.y)) postDelayed(longRun, m.cfg.i("hold_edit", 1000).toLong())
             }
             MotionEvent.ACTION_MOVE ->
@@ -139,7 +130,6 @@ class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
         return stolen
     }
 
-    // In edit mode returning false lets the zone canvas underneath receive the touch.
     override fun onTouchEvent(e: MotionEvent): Boolean = !editing && stolen
 
     override fun dispatchDraw(c: Canvas) {
@@ -152,21 +142,24 @@ class NativeLayer(private val m: MainActivity) : FrameLayout(m) {
             if (n.page != pg) continue
             val s = n === selected
             rect.set(n.l, n.t, n.r, n.b)
-            framePaint.color = if (s) acc else 0xAAFFFFFF.toInt()
-            framePaint.strokeWidth = (if (s) 3f else 1.5f) * d
-            c.drawRoundRect(rect, 10 * d, 10 * d, framePaint)
+            framePaint.color = if (s) acc else 0x88FFFFFF.toInt()
+            framePaint.strokeWidth = (if (s) 2f else 1f) * d
+            c.drawRoundRect(rect, 16 * d, 16 * d, framePaint)
             if (s && (n.resH || n.resV)) {
-                for (px in listOf(n.l, n.r)) for (py in listOf(n.t, n.b)) c.drawCircle(px, py, 12 * d, dotPaint)
+                handleRing.color = acc
+                for (px in listOf(n.l, n.r)) for (py in listOf(n.t, n.b)) {
+                    c.drawCircle(px, py, 6.5f * d, handleFill)
+                    c.drawCircle(px, py, 6.5f * d, handleRing)
+                }
             }
         }
     }
 }
 
-/** "App Widgets" picker: lists every widget provider installed on the phone, grouped by app. */
 class AppWidgetPicker(m: MainActivity) : PanelBase(m) {
     private val box = LinearLayout(m).apply { orientation = LinearLayout.VERTICAL }
-    private val list = LinearLayout(m).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(10), dp(40)) }
-    private val scroll = ScrollView(m)
+    private val list = LinearLayout(m).apply { orientation = LinearLayout.VERTICAL }
+    private val scroll = ScrollView(m).apply { isVerticalScrollBarEnabled = false }
     private var query = ""
 
     init { isClickable = true; visibility = View.GONE; scroll.addView(list); addView(box, LayoutParams(-1, -1)) }
@@ -177,22 +170,28 @@ class AppWidgetPicker(m: MainActivity) : PanelBase(m) {
     override fun refresh() {
         themeUp()
         box.removeAllViews()
-        val head = LinearLayout(m).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(32), dp(12), dp(8)) }
-        head.addView(tv("App widgets", 20f, th.text, true), LinearLayout.LayoutParams(0, -2, 1f))
-        head.addView(chip("Close", true) { close() })
-        box.addView(head)
+        list.setPadding(0, dp(4), 0, sysBot(this) + dp(40))
+        box.addView(headerBar("App widgets", "Done") { close() })
+
+        val searchWrap = LinearLayout(m).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(2), dp(10), dp(2))
+            background = roundedBg(th.card, 14f, d, th.line, 1f)
+        }
+        searchWrap.addView(SearchIconView(m, th.sub), LinearLayout.LayoutParams(dp(18), dp(18)))
         val et = EditText(m).apply {
-            hint = "Search apps or widgets"; isSingleLine = true
+            hint = "Search apps or widgets"; isSingleLine = true; textSize = 14.5f
             setTextColor(th.text); setHintTextColor(th.sub)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            flat(th, 16, true)
+            background = null
+            setPadding(dp(10), dp(11), dp(8), dp(11))
         }
         et.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun afterTextChanged(s: Editable?) { query = s.toString().trim().lowercase(); fill() }
         })
-        box.addView(et, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), 0, dp(14), dp(6)) })
+        searchWrap.addView(et, LinearLayout.LayoutParams(0, -2, 1f))
+        box.addView(searchWrap, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(12), dp(14), dp(6)) })
         box.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         fill()
     }
@@ -215,15 +214,21 @@ class AppWidgetPicker(m: MainActivity) : PanelBase(m) {
             if (matched.isNotEmpty()) rows.add(Triple(pkg, app, matched))
         }
         rows.sortBy { it.second.lowercase() }
-        if (rows.isEmpty()) note(list, "No widgets found.")
+        if (rows.isEmpty()) note(list, "No matching widgets found.")
         for ((pkg, app, infos) in rows) {
-            val hd = LinearLayout(m).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(6), dp(16), 0, dp(6)) }
+            val hd = LinearLayout(m).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(18), dp(18), dp(18), dp(8)) }
             var ic: Drawable? = null
             try { ic = pm.getApplicationIcon(pkg) } catch (e: Exception) { }
-            hd.addView(ImageView(m).apply { setImageDrawable(ic) }, LinearLayout.LayoutParams(dp(30), dp(30)))
-            hd.addView(tv(app, 15f, accent, true).apply { setPadding(dp(10), 0, 0, 0) })
+            hd.addView(ImageView(m).apply { setImageDrawable(ic) }, LinearLayout.LayoutParams(dp(22), dp(22)))
+            hd.addView(tv(app.uppercase(), 11.5f, th.sub, true).apply {
+                letterSpacing = 0.06f; setPadding(dp(10), 0, 0, 0)
+            })
             list.addView(hd)
-            for (info in infos) list.addView(widgetRow(info, dpi))
+            val g = group(list)
+            infos.forEachIndexed { idx, info ->
+                if (idx > 0) div(g)
+                g.addView(widgetRow(info, dpi))
+            }
         }
     }
 
@@ -236,17 +241,24 @@ class AppWidgetPicker(m: MainActivity) : PanelBase(m) {
         val resizable = (info.resizeMode and 3) != 0
         val row = LinearLayout(m).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            flat(th, 14)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            rowRipple(th, 0)
             setOnClickListener { close(); m.addAppWidget(info) }
         }
-        row.addView(ImageView(m).apply { setImageDrawable(pv); scaleType = ImageView.ScaleType.FIT_CENTER },
-            LinearLayout.LayoutParams(dp(96), dp(64)))
-        val col = LinearLayout(m).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
+        val pvFrame = FrameLayout(m).apply {
+            background = roundedBg(th.cardAlt, 10f, d, th.line, 1f)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+        }
+        pvFrame.addView(ImageView(m).apply { setImageDrawable(pv); scaleType = ImageView.ScaleType.FIT_CENTER },
+            LayoutParams(-1, -1))
+        row.addView(pvFrame, LinearLayout.LayoutParams(dp(84), dp(58)))
+        val col = LinearLayout(m).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
         col.addView(tv(labelOf(info), 14.5f, th.text, true))
-        col.addView(tv("$cw × $ch cells  ·  " + (if (resizable) "Resizable" else "Fixed size"), 12f, th.sub))
-        col.addView(tv("Min " + (info.minWidth / d).toInt() + " × " + (info.minHeight / d).toInt() + " dp", 12f, th.sub))
+        col.addView(tv("$cw × $ch  ·  " + (if (resizable) "Resizable" else "Fixed"), 12f, th.sub).apply {
+            setPadding(0, dp(2), 0, 0)
+        })
         row.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
-        return row.also { it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(4), 0, dp(4)) } }
+        row.addView(ChevronView(m, th.sub), LinearLayout.LayoutParams(dp(14), dp(16)))
+        return row
     }
 }

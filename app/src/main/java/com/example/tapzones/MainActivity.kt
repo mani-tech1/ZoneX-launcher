@@ -2,7 +2,6 @@ package com.example.tapzones
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.WallpaperManager
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
@@ -18,12 +17,8 @@ import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -41,20 +36,35 @@ class MainActivity : Activity() {
     private lateinit var panel: LinearLayout
     private lateinit var hint: TextView
     private lateinit var tvPage: TextView
-    private lateinit var bDbl: Button
-    private lateinit var bSgl: Button
-    private lateinit var bLng: Button
-    private lateinit var bDel: Button
-    private lateinit var bWid: Button
-    private lateinit var bWdel: Button
-    private lateinit var bNatDel: Button
-    private lateinit var bNatCfg: Button
+    private lateinit var bPrev: TextView
+    private lateinit var bNext: TextView
+    private lateinit var bAddZ: TextView
+    private lateinit var bAddW: TextView
+    private lateinit var bClear: TextView
+    private lateinit var bDone: TextView
+    private lateinit var bHide: TextView
+    private lateinit var bDbl: LinearLayout
+    private lateinit var bSgl: LinearLayout
+    private lateinit var bLng: LinearLayout
+    private lateinit var vDbl: TextView
+    private lateinit var vSgl: TextView
+    private lateinit var vLng: TextView
+    private lateinit var bDel: TextView
+    private lateinit var bWid: TextView
+    private lateinit var bWdel: TextView
+    private lateinit var bNatDel: TextView
+    private lateinit var bNatCfg: TextView
+    private lateinit var dTop1: View
+    private lateinit var dTop2: View
+    private lateinit var dBot1: View
+    private lateinit var dBot2: View
+    private lateinit var dBot3: View
     lateinit var awm: AppWidgetManager
     lateinit var host: ZHost
     lateinit var nativeLayer: NativeLayer
     lateinit var picker: AppWidgetPicker
-    private lateinit var bShow: Button
-    private lateinit var bDone2: Button
+    private lateinit var bShow: TextView
+    private lateinit var bDone2: TextView
     private var collapsed = false
     private lateinit var dimView: View
     private lateinit var drawer: DrawerPanel
@@ -76,18 +86,81 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun df() = resources.displayMetrics.density
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private fun launchPkg(pkg: String, src: String) {
         val i = packageManager.getLaunchIntentForPackage(pkg)
         if (i != null) { stats.hit(pkg, src); startActivity(i) } else toast("App not found")
     }
 
-    private fun btn(t: String, f: () -> Unit) = Button(this).apply {
-        text = t; isAllCaps = false; setOnClickListener { f() }
+    private fun pillBtn(t: String, f: () -> Unit) = TextView(this).apply {
+        text = t; textSize = 13f; typeface = medium(); gravity = Gravity.CENTER
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setOnClickListener { f() }
+    }
+
+    private fun assignRow(label: String, onClick: () -> Unit): Pair<LinearLayout, TextView> {
+        val valTv = TextView(this).apply { textSize = 13.5f; typeface = regular(); setPadding(dp(8), 0, dp(6), 0) }
+        val row = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(12), dp(12), dp(12))
+            setOnClickListener { onClick() }
+        }
+        row.addView(TextView(this).apply { text = label; textSize = 14.5f; typeface = medium() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        row.addView(valTv)
+        return row to valTv
+    }
+
+    private fun styleEditChrome() {
+        val th = Th(cfg.b("dark", true))
+        val accent = cfg.color("accent", 1)
+        val d = df()
+
+        top.background = roundedBg(th.glass, 20f, d, th.lineStrong, 1f)
+        panel.background = roundedBg(th.glass, 20f, d, th.lineStrong, 1f)
+        tvPage.setTextColor(th.text)
+        hint.setTextColor(th.sub)
+
+        for (b in listOf(bPrev, bNext, bAddZ, bAddW)) {
+            b.setTextColor(th.text)
+            b.background = rippleBg(th.cardAlt, th.ripple, 12f, d, th.line, 1f)
+        }
+        bClear.setTextColor(th.danger)
+        bClear.background = rippleBg(th.cardAlt, th.ripple, 12f, d, th.line, 1f)
+        for (b in listOf(bDone, bDone2)) {
+            b.setTextColor(textOn(accent))
+            b.background = rippleBg(accent, th.ripple, 14f, d)
+        }
+        bShow.setTextColor(th.text)
+        bShow.background = rippleBg(th.glass, th.ripple, 18f, d, th.lineStrong, 1f)
+        bHide.setTextColor(th.sub)
+        bHide.background = rippleBg(Color.TRANSPARENT, th.ripple, 10f, d)
+
+        for (row in listOf(bDbl, bSgl, bLng)) {
+            (row.getChildAt(0) as TextView).setTextColor(th.text)
+            (row.getChildAt(1) as TextView).setTextColor(th.sub)
+            row.background = rippleBg(Color.TRANSPARENT, th.ripple, 12f, d)
+        }
+        bWid.setTextColor(th.text)
+        bWid.background = rippleBg(th.cardAlt, th.ripple, 12f, d, th.line, 1f)
+        bNatCfg.setTextColor(th.text)
+        bNatCfg.background = rippleBg(th.cardAlt, th.ripple, 12f, d, th.line, 1f)
+        for (b in listOf(bDel, bWdel, bNatDel)) {
+            b.setTextColor(th.danger)
+            b.background = rippleBg(th.cardAlt, th.ripple, 12f, d, withAlpha(th.danger, 80), 1f)
+        }
+        for (dv in listOf(dTop1, dTop2, dBot1, dBot2, dBot3)) dv.setBackgroundColor(th.line)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+
         cfg = Cfg(this)
         look = Look(this)
         stats = Stats(this)
@@ -105,66 +178,112 @@ class MainActivity : Activity() {
         nativeLayer = NativeLayer(this)
         root.addView(nativeLayer, FrameLayout.LayoutParams(-1, -1))
 
+        // Floating glass top toolbar for edit mode
         top = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xB0000000.toInt())
-            setPadding(dp(8), dp(28), dp(8), dp(8))
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             visibility = View.GONE
         }
         val navRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        navRow.addView(btn("‹") { zv.goTo(zv.cur() - 1) }, LinearLayout.LayoutParams(0, -2, 1f))
-        tvPage = TextView(this).apply { setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER }
-        navRow.addView(tvPage, LinearLayout.LayoutParams(0, -2, 2f))
-        navRow.addView(btn("›") { zv.goTo(zv.cur() + 1) }, LinearLayout.LayoutParams(0, -2, 1f))
+        bPrev = pillBtn("‹") { zv.goTo(zv.cur() - 1) }.apply { textSize = 18f; setPadding(dp(14), dp(6), dp(14), dp(6)) }
+        tvPage = TextView(this).apply { textSize = 14f; typeface = medium(); gravity = Gravity.CENTER }
+        bNext = pillBtn("›") { zv.goTo(zv.cur() + 1) }.apply { textSize = 18f; setPadding(dp(14), dp(6), dp(14), dp(6)) }
+        navRow.addView(bPrev, LinearLayout.LayoutParams(dp(48), -2))
+        navRow.addView(tvPage, LinearLayout.LayoutParams(0, -2, 1f))
+        navRow.addView(bNext, LinearLayout.LayoutParams(dp(48), -2))
         top.addView(navRow)
-        val row2 = LinearLayout(this)
-        row2.addView(btn("+ Zone") { zv.addZone() }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(btn("+ Widget") {
-            AlertDialog.Builder(this).setTitle("Add widget")
-                .setItems(arrayOf("Clock…", "Battery card", "Date card", "App widgets…")) { _, i ->
-                    when (i) {
-                        0 -> pickStyle { s -> zv.addWidget(0, s) }
-                        1 -> zv.addWidget(1, 0)
-                        2 -> zv.addWidget(2, 0)
-                        else -> picker.open()
-                    }
-                }.show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(btn("Reset") {
-            AlertDialog.Builder(this).setMessage("Delete ALL zones and widgets on ALL screens?")
-                .setPositiveButton("Delete") { _, _ -> zv.resetEverything() }
-                .setNegativeButton("Cancel", null).show()
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        row2.addView(btn("Done") { zv.setEditMode(false) }, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(row2)
-        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
+        dTop1 = View(this)
+        top.addView(dTop1, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(4), dp(8), dp(4), dp(8)) })
+
+        val row2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bAddZ = pillBtn("+ Zone") { zv.addZone() }
+        bAddW = pillBtn("+ Widget") {
+            UiDialogs.menu(this, cfg, "Add widget", listOf("Clock…", "Battery card", "Date card", "App widget…")) { i ->
+                when (i) {
+                    0 -> pickStyle { s -> zv.addWidget(0, s) }
+                    1 -> zv.addWidget(1, 0)
+                    2 -> zv.addWidget(2, 0)
+                    else -> picker.open()
+                }
+            }
+        }
+        bClear = pillBtn("Clear") {
+            UiDialogs.confirm(this, cfg, "Clear everything?", "Delete every zone and widget on all screens?", "Clear", true) {
+                zv.resetEverything()
+            }
+        }
+        bDone = pillBtn("Done") { zv.setEditMode(false) }
+        val g = dp(6)
+        row2.addView(bAddZ, LinearLayout.LayoutParams(0, -2, 1.05f).apply { rightMargin = g })
+        row2.addView(bAddW, LinearLayout.LayoutParams(0, -2, 1.15f).apply { rightMargin = g })
+        row2.addView(bClear, LinearLayout.LayoutParams(0, -2, 0.85f).apply { rightMargin = g })
+        row2.addView(bDone, LinearLayout.LayoutParams(0, -2, 0.9f))
+        top.addView(row2)
+        dTop2 = View(this).apply { visibility = View.GONE }
+        top.addView(dTop2)
+        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
+            setMargins(dp(12), dp(36), dp(12), 0)
+        })
+
+        // Floating glass bottom inspector for edit mode
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xB0000000.toInt())
-            setPadding(dp(12), dp(10), dp(12), dp(24))
+            setPadding(dp(12), dp(10), dp(12), dp(12))
             visibility = View.GONE
         }
+        val panelHead = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         hint = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 14f
-            text = "Tap a zone or widget to select it. Drag to move, pull the white dots to resize. Use ‹ › for other screens."
+            textSize = 13f; typeface = regular()
+            text = "Tap to select · Drag to move · Pull corners to resize"
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
-        bDbl = btn("") { choose { p -> zv.sel?.dbl = p } }
-        bSgl = btn("") { choose { p -> zv.sel?.sgl = p } }
-        bLng = btn("") { choose { p -> zv.sel?.lng = p } }
-        bDel = btn("Delete this zone") { zv.deleteSelected() }
-        bWid = btn("Customize this widget") { zv.selW?.let { editor.open(it) } }
-        bWdel = btn("Delete this widget") { zv.deleteSelected() }
-        bNatDel = btn("Remove this app widget") { zv.deleteSelected() }
-        bNatCfg = btn("Widget settings") { zv.selN?.let { configureNative(it) } }
-        panel.addView(btn("Hide options ▾") { collapsed = true; refreshUi() })
-        panel.addView(hint)
-        for (b in listOf(bDbl, bSgl, bLng, bDel, bWid, bWdel, bNatCfg, bNatDel)) panel.addView(b)
-        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        bShow = btn("▲ Options") { collapsed = false; refreshUi() }.apply { visibility = View.GONE }
+        bHide = pillBtn("Hide") { collapsed = true; refreshUi() }.apply {
+            textSize = 12.5f; setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        panelHead.addView(hint, LinearLayout.LayoutParams(0, -2, 1f))
+        panelHead.addView(bHide)
+        panel.addView(panelHead)
+
+        val pDbl = assignRow("Double-tap") { choose { p -> zv.sel?.dbl = p } }
+        bDbl = pDbl.first; vDbl = pDbl.second
+        val pSgl = assignRow("Single-tap") { choose { p -> zv.sel?.sgl = p } }
+        bSgl = pSgl.first; vSgl = pSgl.second
+        val pLng = assignRow("Long-press") { choose { p -> zv.sel?.lng = p } }
+        bLng = pLng.first; vLng = pLng.second
+
+        dBot1 = View(this)
+        dBot2 = View(this)
+        dBot3 = View(this)
+        bDel = pillBtn("Delete zone") { zv.deleteSelected() }
+        bWid = pillBtn("Customize widget") { zv.selW?.let { editor.open(it) } }
+        bWdel = pillBtn("Delete widget") { zv.deleteSelected() }
+        bNatCfg = pillBtn("Widget settings") { zv.selN?.let { configureNative(it) } }
+        bNatDel = pillBtn("Remove app widget") { zv.deleteSelected() }
+
+        panel.addView(dBot1, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(4), dp(4), dp(4), dp(2)) })
+        panel.addView(bDbl)
+        panel.addView(dBot2, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(12), 0, dp(12), 0) })
+        panel.addView(bSgl)
+        panel.addView(dBot3, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(12), 0, dp(12), 0) })
+        panel.addView(bLng)
+        for (b in listOf(bDel, bWid, bWdel, bNatCfg, bNatDel)) {
+            panel.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
+            setMargins(dp(12), 0, dp(12), dp(20))
+        })
+
+        bShow = pillBtn("Options") { collapsed = false; refreshUi() }.apply {
+            visibility = View.GONE
+            setPadding(dp(22), dp(11), dp(22), dp(11))
+        }
         root.addView(bShow, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(24) })
-        bDone2 = btn("Done") { zv.setEditMode(false) }.apply { visibility = View.GONE }
-        root.addView(bDone2, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(30); rightMargin = dp(8) })
+        bDone2 = pillBtn("Done") { zv.setEditMode(false) }.apply {
+            visibility = View.GONE
+            setPadding(dp(20), dp(10), dp(20), dp(10))
+        }
+        root.addView(bDone2, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(36); rightMargin = dp(12) })
 
         drawer = DrawerPanel(this, cfg,
             { pkg -> drawer.close(); launchPkg(pkg, "list") },
@@ -197,10 +316,11 @@ class MainActivity : Activity() {
         recorder.onCancel = { recorder.visibility = View.GONE }
         root.addView(recorder, FrameLayout.LayoutParams(-1, -1))
 
-        surprise = SurpriseView(this)
+        surprise = SurpriseView(this, cfg)
         root.addView(surprise, FrameLayout.LayoutParams(-1, -1))
 
         setContentView(root)
+        styleEditChrome()
 
         zv.onChange = { refreshUi() }
         zv.onSwipeUp = { if (cfg.b("dr_on", true)) drawer.open() }
@@ -289,31 +409,50 @@ class MainActivity : Activity() {
     private fun applyConfig() {
         dimView.setBackgroundColor((cfg.i("bg_dim", 0) * 255 / 100) shl 24)
         applyBackground()
+        styleEditChrome()
         nativeLayer.applyTf(zv.scrollPos)
         zv.invalidate()
     }
 
     private fun refreshUi() {
         if (!zv.edit) collapsed = false
+        val st = sysTop(top)
+        val sb = sysBot(panel)
+        (top.layoutParams as FrameLayout.LayoutParams).topMargin = st + dp(10)
+        (panel.layoutParams as FrameLayout.LayoutParams).bottomMargin = sb + dp(14)
+        (bShow.layoutParams as FrameLayout.LayoutParams).bottomMargin = sb + dp(18)
+        (bDone2.layoutParams as FrameLayout.LayoutParams).topMargin = st + dp(10)
+
         top.visibility = if (zv.edit && !collapsed) View.VISIBLE else View.GONE
         panel.visibility = if (zv.edit && !collapsed) View.VISIBLE else View.GONE
         bShow.visibility = if (zv.edit && collapsed) View.VISIBLE else View.GONE
         bDone2.visibility = if (zv.edit && collapsed) View.VISIBLE else View.GONE
-        tvPage.text = "Screen " + (zv.cur() + 1) + " / " + zv.pageCount()
+        tvPage.text = "Screen ${zv.cur() + 1} / ${zv.pageCount()}"
+
         val z = zv.sel
         val wd = zv.selW
         val nw = zv.selN
-        hint.visibility = if (z == null && wd == null && nw == null) View.VISIBLE else View.GONE
+        val hasSel = z != null || wd != null || nw != null
+        hint.text = when {
+            z != null -> "Zone selected"
+            wd != null -> "Widget selected"
+            nw != null -> "App widget selected"
+            else -> "Tap to select · Drag to move · Pull corners to resize"
+        }
+        dBot1.visibility = if (z != null) View.VISIBLE else View.GONE
+        dBot2.visibility = if (z != null) View.VISIBLE else View.GONE
+        dBot3.visibility = if (z != null) View.VISIBLE else View.GONE
         bNatDel.visibility = if (nw != null) View.VISIBLE else View.GONE
         bNatCfg.visibility = if (nw != null && canReconfigure(nw)) View.VISIBLE else View.GONE
         nativeLayer.editing = zv.edit; nativeLayer.selected = nw; nativeLayer.invalidate()
-        for (b in listOf(bDbl, bSgl, bLng, bDel)) b.visibility = if (z != null) View.VISIBLE else View.GONE
-        for (b in listOf(bWid, bWdel)) b.visibility = if (wd != null) View.VISIBLE else View.GONE
+        for (v in listOf(bDbl, bSgl, bLng, bDel)) v.visibility = if (z != null) View.VISIBLE else View.GONE
+        for (v in listOf(bWid, bWdel)) v.visibility = if (wd != null) View.VISIBLE else View.GONE
         if (z != null) {
-            bDbl.text = "Double-tap app: " + appLabel(this, z.dbl)
-            bSgl.text = "Single-tap app (optional): " + appLabel(this, z.sgl)
-            bLng.text = "Long-press app (optional): " + appLabel(this, z.lng)
+            vDbl.text = appLabel(this, z.dbl)
+            vSgl.text = appLabel(this, z.sgl)
+            vLng.text = appLabel(this, z.lng)
         }
+        if (hasSel) styleEditChrome()
     }
 
     // ---------- PIN ----------
@@ -323,47 +462,29 @@ class MainActivity : Activity() {
     }
 
     fun askPin(title: String, forgot: Boolean, onPin: (String) -> Unit) {
-        val et = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-            hint = "PIN"
-        }
-        val b = AlertDialog.Builder(this).setTitle(title).setView(et)
-            .setPositiveButton("OK") { _, _ -> onPin(et.text.toString()) }
-            .setNegativeButton("Cancel", null)
-        if (forgot) b.setNeutralButton("Forgot PIN?") { _, _ ->
-            AlertDialog.Builder(this)
-                .setMessage("The only way back in is to erase ALL app data (zones, shapes, looks, settings and the PIN). Erase everything?")
-                .setPositiveButton("Erase") { _, _ -> wipeAll() }
-                .setNegativeButton("Cancel", null).show()
-        }
-        b.show()
+        UiDialogs.prompt(this, cfg, title, "", "PIN", "Unlock", password = true, numeric = true,
+            neutralText = if (forgot) "Forgot?" else null,
+            onNeutral = if (forgot) {
+                {
+                    UiDialogs.confirm(this, cfg, "Reset app data?",
+                        "Forgetting the PIN requires erasing all zones, shapes, looks, settings, and the PIN.",
+                        "Erase", true) { wipeAll() }
+                }
+            } else null,
+            onOk = onPin)
     }
 
     fun askNewPin(onDone: (String) -> Unit) {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        val type = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        val e1 = EditText(this).apply { inputType = type; hint = "New PIN (4 to 6 digits)" }
-        val e2 = EditText(this).apply { inputType = type; hint = "Repeat PIN" }
-        box.addView(e1); box.addView(e2)
-        AlertDialog.Builder(this).setTitle("Set PIN").setView(box)
-            .setPositiveButton("Save") { _, _ ->
-                val a = e1.text.toString(); val b = e2.text.toString()
-                if (a.length in 4..6 && a == b) onDone(a) else toast("PINs must match and be 4 to 6 digits")
-            }
-            .setNegativeButton("Cancel", null).show()
+        UiDialogs.newPin(this, cfg, onDone)
     }
 
     fun askText(title: String, initial: String, onOk: (String) -> Unit) {
-        val et = EditText(this).apply { setText(initial); isSingleLine = true }
-        AlertDialog.Builder(this).setTitle(title).setView(et)
-            .setPositiveButton("OK") { _, _ -> onOk(et.text.toString()) }
-            .setNegativeButton("Cancel", null).show()
+        UiDialogs.prompt(this, cfg, title, initial, "", "Save", onOk = onOk)
     }
 
     // ---------- clocks ----------
     fun pickStyle(onPick: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle("Clock style")
-            .setItems(ClockStyles.NAMES.toTypedArray()) { _, i -> onPick(i) }.show()
+        UiDialogs.pick(this, cfg, "Clock style", ClockStyles.NAMES, -1, onPick)
     }
 
     private fun clocksDialog() {
@@ -376,57 +497,16 @@ class MainActivity : Activity() {
         }
         items.add("+ Add clock to this screen")
         items.add("+ App widget…")
-        AlertDialog.Builder(this).setTitle("Clock and widgets")
-            .setItems(items.toTypedArray()) { _, i ->
-                if (i < ws.size) editor.open(ws[i])
-                else if (i == ws.size) pickStyle { s -> editor.open(zv.addWidget(0, s)) }
-                else picker.open()
-            }.show()
+        UiDialogs.menu(this, cfg, "Clock & widgets", items) { i ->
+            if (i < ws.size) editor.open(ws[i])
+            else if (i == ws.size) pickStyle { s -> editor.open(zv.addWidget(0, s)) }
+            else picker.open()
+        }
     }
 
     // ---------- app lists ----------
     private fun showAppList(title: String, apps: List<App>, allowNone: Boolean, onCancel: () -> Unit, onPick: (App?) -> Unit) {
-        var shown = apps
-        val et = EditText(this).apply { hint = "Search app"; isSingleLine = true }
-        val lv = ListView(this)
-        val adapter = object : BaseAdapter() {
-            override fun getCount() = shown.size
-            override fun getItem(p: Int) = shown[p]
-            override fun getItemId(p: Int) = p.toLong()
-            override fun getView(p: Int, cv: View?, parent: ViewGroup?): View {
-                val row = LinearLayout(this@MainActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(6), dp(12), dp(6))
-                }
-                row.addView(ImageView(this@MainActivity).apply { setImageDrawable(shown[p].icon) },
-                    LinearLayout.LayoutParams(dp(40), dp(40)))
-                row.addView(TextView(this@MainActivity).apply {
-                    text = shown[p].label; textSize = 16f; setPadding(dp(14), 0, 0, 0)
-                })
-                return row
-            }
-        }
-        lv.adapter = adapter
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, dp(8), 0) }
-        box.addView(et)
-        box.addView(lv, LinearLayout.LayoutParams(-1, dp(400)))
-        val bld = AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setNegativeButton("Cancel") { _, _ -> onCancel() }
-        if (allowNone) bld.setNeutralButton("None") { _, _ -> onPick(null) }
-        val dlg = bld.create()
-        dlg.setOnCancelListener { onCancel() }
-        lv.setOnItemClickListener { _, _, p, _ -> onPick(shown[p]); dlg.dismiss() }
-        et.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun afterTextChanged(s: Editable?) {
-                val q = s.toString().trim().lowercase()
-                shown = apps.filter { it.label.lowercase().contains(q) }
-                adapter.notifyDataSetChanged()
-            }
-        })
-        dlg.show()
+        UiDialogs.appList(this, cfg, title, apps, allowNone, onCancel, onPick)
     }
 
     private fun choose(allowNone: Boolean = true, onCancel: () -> Unit = {}, set: (String?) -> Unit) {
@@ -441,9 +521,10 @@ class MainActivity : Activity() {
         if (apps.isEmpty()) { toast("No hidden apps"); return }
         showAppList("Hidden apps", apps, false, {}) { app ->
             if (app != null) {
-                AlertDialog.Builder(this).setTitle(app.label).setItems(arrayOf("Open", "Unhide")) { _, i ->
-                    if (i == 0) launchPkg(app.pkg, "list") else { cfg.setHidden(cfg.hidden() - app.pkg); toast("Unhidden") }
-                }.show()
+                UiDialogs.menu(this, cfg, app.label, listOf("Open", "Show in drawer")) { i ->
+                    if (i == 0) launchPkg(app.pkg, "list")
+                    else { cfg.setHidden(cfg.hidden() - app.pkg); toast("Hidden: " + cfg.hidden().size) }
+                }
             }
         }
     }
@@ -556,14 +637,14 @@ class MainActivity : Activity() {
                 val root = JSONObject()
                 for (f in files) root.put(f, dump(f))
                 contentResolver.openOutputStream(uri)?.use { it.write(root.toString().toByteArray()) }
-                toast("Backup saved")
+                toast("Backup saved to the file you picked")
             } else if (requestCode == 102) {
                 val txt = contentResolver.openInputStream(uri)?.use { String(it.readBytes()) } ?: return
                 val root = JSONObject(txt)
                 for (f in files) root.optJSONObject(f)?.let { restore(f, it) }
                 recreate()
             }
-        } catch (e: Exception) { toast("Backup failed") }
+        } catch (e: Exception) { toast("Couldn't read that backup file") }
     }
 
     fun wipeAll() {

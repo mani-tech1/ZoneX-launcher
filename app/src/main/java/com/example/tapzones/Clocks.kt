@@ -345,16 +345,34 @@ object ClockDraw {
 }
 
 class ClockPreview(ctx: Context, private val w: Widget, private val batt: () -> Int) : View(ctx) {
-    private val bg = Paint()
+    private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     override fun onDraw(c: Canvas) {
         val d = resources.displayMetrics.density
         val vw = width.toFloat(); val vh = height.toFloat()
-        bg.shader = LinearGradient(0f, 0f, vw, vh,
-            intArrayOf(0xFF1E1B4B.toInt(), 0xFF6D28D9.toInt(), 0xFF0EA5E9.toInt()), null, Shader.TileMode.CLAMP)
-        c.drawRoundRect(0f, 0f, vw, vh, 16 * d, 16 * d, bg)
+        val rr = 16 * d
+        bg.shader = RadialGradient(vw * 0.5f, vh * 0.35f, maxOf(vw, vh) * 0.85f,
+            intArrayOf(0xFF1A1A1F.toInt(), 0xFF0A0A0D.toInt()), null, Shader.TileMode.CLAMP)
+        c.drawRoundRect(0f, 0f, vw, vh, rr, rr, bg)
+        bg.shader = null
+        // subtle dot grid so alignment and card opacity are genuinely readable
+        dot.color = 0x16FFFFFF
+        val step = 18 * d
+        var y = step
+        while (y < vh - step * 0.5f) {
+            var x = step
+            while (x < vw - step * 0.5f) {
+                c.drawCircle(x, y, 0.9f * d, dot)
+                x += step
+            }
+            y += step
+        }
+        border.strokeWidth = 1f * d; border.color = 0x22FFFFFF
+        c.drawRoundRect(0.5f * d, 0.5f * d, vw - 0.5f * d, vh - 0.5f * d, rr, rr, border)
         val ww = w.r - w.l; val hh = w.b - w.t
         if (ww <= 1f || hh <= 1f) return
-        val s = min((vw - 32 * d) / ww, (vh - 24 * d) / hh)
+        val s = min((vw - 36 * d) / ww, (vh - 28 * d) / hh)
         val rw = ww * s; val rh = hh * s
         val rect = RectF(vw / 2 - rw / 2, vh / 2 - rh / 2, vw / 2 + rw / 2, vh / 2 + rh / 2)
         ClockDraw.draw(c, w, rect, Calendar.getInstance(), batt(), d * s)

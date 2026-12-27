@@ -4,12 +4,21 @@ import android.content.Context
 import java.security.MessageDigest
 import java.security.SecureRandom
 
+/** Restrained monochrome + calm accent palette. Backwards-compatible with saved 0-9 indices. */
 val PALETTE = intArrayOf(
-    0xFFFFFFFF.toInt(), 0xFF29B6F6.toInt(), 0xFF66BB6A.toInt(), 0xFFFFEE58.toInt(), 0xFFFFA726.toInt(),
-    0xFFEF5350.toInt(), 0xFFEC407A.toInt(), 0xFFAB47BC.toInt(), 0xFF5C6BC0.toInt(), 0xFF000000.toInt()
+    0xFFF4F4F5.toInt(), // 0: crisp off-white
+    0xFF5B8DEF.toInt(), // 1: calm signal blue (default accent)
+    0xFF6BB58A.toInt(), // 2: muted sage
+    0xFFE5B567.toInt(), // 3: soft amber
+    0xFFE07A5F.toInt(), // 4: warm coral
+    0xFFD45D6A.toInt(), // 5: rose
+    0xFF9B87F5.toInt(), // 6: soft violet
+    0xFF4FB3BF.toInt(), // 7: slate teal
+    0xFF8E8E93.toInt(), // 8: neutral zinc
+    0xFF0A0A0C.toInt()  // 9: OLED charcoal black
 )
 
-/** Old settings stored a palette index (0-9); the new picker stores a full ARGB colour. Both work. */
+/** Old settings stored a palette index (0-9); the picker stores a full ARGB colour. Both work. */
 fun resolveColor(v: Int): Int = if (v in PALETTE.indices) PALETTE[v] else v
 
 class Cfg(ctx: Context) {

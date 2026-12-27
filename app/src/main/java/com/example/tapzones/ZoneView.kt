@@ -54,22 +54,32 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     private val icons = HashMap<String, Drawable?>()
     private val slop = ViewConfiguration.get(a).scaledTouchSlop
 
-    private val fill = Paint()
-    private val line = Paint().apply { style = Paint.Style.STROKE }
-    private val txt = Paint().apply { color = Color.WHITE; textSize = 12 * d; setShadowLayer(3f, 0f, 0f, Color.BLACK) }
-    private val dot = Paint().apply { color = Color.WHITE }
-    private val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; setShadowLayer(3f, 0f, 0f, Color.BLACK) }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F4F5.toInt(); textSize = 11 * d; typeface = medium() }
+    private val tagBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xB80A0A0C.toInt() }
+    private val handleFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = 0xFFF4F4F5.toInt() }
+    private val handleRing = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2f * d }
+    private val guideP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d }
+    private val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F4F5.toInt(); setShadowLayer(4f, 0f, 1f, 0x66000000) }
     private val bgP = Paint()
     private val trailP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE; strokeWidth = 6 * d
+        style = Paint.Style.STROKE; strokeWidth = 5 * d
         strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
     }
     private val cam = Camera()
     private val mx = Matrix()
     private val wr = RectF()
     private var hintText: String? = null
-    private val hintP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 15 * d }
-    private val hintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC000000.toInt() }
+    private val hintP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFF4F4F5.toInt(); textAlign = Paint.Align.CENTER; textSize = 13.5f * d; typeface = medium() }
+    private val hintBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE60E0E10.toInt() }
+    private val hintStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1f * d; color = 0x2EFFFFFF }
+
+    // transient snap guide coordinates shown while dragging/resizing
+    private var snapX: Float? = null
+    private var snapY: Float? = null
+    private var lastSnapX: Float? = null
+    private var lastSnapY: Float? = null
 
     private var mode = 0
     private var cx = 0
@@ -114,7 +124,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         holdFired = true; holdLevel = 2
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         clearTrail()
-        hintText = "Release now for Settings"; invalidate()
+        hintText = "Release for Settings"; invalidate()
     }
     private val advRun = Runnable {
         holdFired = true; holdLevel = 3
@@ -428,21 +438,25 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                 val s = selBox ?: return true
                 val dx = x - lx; val dy = y - ly; lx = x; ly = y
                 val min = (if (s is Widget) 60 else 48) * d
-                if (mode == 1) { s.l += dx; s.r += dx; s.t += dy; s.b += dy }
-                else if (mode == 2) {
+                if (mode == 1) {
+                    s.l += dx; s.r += dx; s.t += dy; s.b += dy
+                    applySnapMove(s)
+                } else if (mode == 2) {
                     val mw = maxOf(min, s.minW); val mh = maxOf(min, s.minH)
                     if (s.resH) { if (cx == 0) s.l = minOf(s.l + dx, s.r - mw) else s.r = maxOf(s.r + dx, s.l + mw) }
                     if (s.resV) { if (cy == 0) s.t = minOf(s.t + dy, s.b - mh) else s.b = maxOf(s.b + dy, s.t + mh) }
+                    applySnapResize(s, mw, mh)
                 }
                 if (s is NativeWidget) onNativeGeom?.invoke(s, false)
                 invalidate()
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(setRun); removeCallbacks(advRun)
+                snapX = null; snapY = null; lastSnapX = null; lastSnapY = null
                 if (e.actionMasked == MotionEvent.ACTION_UP && holdLevel >= 2) { finishHold(); return true }
                 val sn = selBox
                 if (sn is NativeWidget && mode != 0) onNativeGeom?.invoke(sn, true)
-                save(); mode = 0
+                save(); mode = 0; invalidate()
             }
         }
         return true
@@ -483,6 +497,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             if (edit) drawWidgetFrames(c, pg)
             c.restoreToCount(saved)
         }
+        if (edit) drawSnapGuides(c, w, h)
         if (!edit && drawing && moved && !pageDrag && !drawerDrag && cfg.b("g_show", true)) {
             trailP.color = cfg.color("g_color", 1)
             c.drawPath(trail, trailP)
@@ -491,8 +506,117 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         hintText?.let {
             val tw = hintP.measureText(it)
             val cx2 = w / 2; val cy2 = h * 0.5f
-            c.drawRoundRect(cx2 - tw / 2 - 20 * d, cy2 - 26 * d, cx2 + tw / 2 + 20 * d, cy2 + 26 * d, 26 * d, 26 * d, hintBg)
-            c.drawText(it, cx2, cy2 + 5 * d, hintP)
+            val r = RectF(cx2 - tw / 2 - 20 * d, cy2 - 22 * d, cx2 + tw / 2 + 20 * d, cy2 + 22 * d)
+            c.drawRoundRect(r, 22 * d, 22 * d, hintBg)
+            c.drawRoundRect(r, 22 * d, 22 * d, hintStroke)
+            c.drawText(it, cx2, cy2 + 4.5f * d, hintP)
+        }
+    }
+
+    private fun allBoxes(): List<Box> {
+        val list = ArrayList<Box>(zones.size + look.widgets.size + look.natives.size)
+        list.addAll(zones); list.addAll(look.widgets); list.addAll(look.natives)
+        return list
+    }
+
+    private fun snapTargetsX(exclude: Box): List<Float> {
+        val out = ArrayList<Float>()
+        val w = width.toFloat()
+        val m = 16 * d
+        out.add(m); out.add(w / 2f); out.add(w - m)
+        val pg = cur()
+        for (b in allBoxes()) {
+            if (b === exclude || b.page != pg) continue
+            out.add(b.l); out.add((b.l + b.r) / 2f); out.add(b.r)
+        }
+        return out
+    }
+
+    private fun snapTargetsY(exclude: Box): List<Float> {
+        val out = ArrayList<Float>()
+        val h = height.toFloat()
+        val mt = sysTop(this) + 16 * d
+        val mb = h - sysBot(this) - 16 * d
+        out.add(mt); out.add(h / 2f); out.add(mb)
+        val pg = cur()
+        for (b in allBoxes()) {
+            if (b === exclude || b.page != pg) continue
+            out.add(b.t); out.add((b.t + b.b) / 2f); out.add(b.b)
+        }
+        return out
+    }
+
+    private fun applySnapMove(s: Box) {
+        val tol = 7 * d
+        val tx = snapTargetsX(s)
+        val ty = snapTargetsY(s)
+        var bestDx = Float.MAX_VALUE; var gx: Float? = null
+        val bx = listOf(s.l, (s.l + s.r) / 2f, s.r)
+        for (t in tx) for (v in bx) {
+            val diff = t - v
+            if (abs(diff) < tol && abs(diff) < abs(bestDx)) { bestDx = diff; gx = t }
+        }
+        if (gx != null) { s.l += bestDx; s.r += bestDx }
+        var bestDy = Float.MAX_VALUE; var gy: Float? = null
+        val by = listOf(s.t, (s.t + s.b) / 2f, s.b)
+        for (t in ty) for (v in by) {
+            val diff = t - v
+            if (abs(diff) < tol && abs(diff) < abs(bestDy)) { bestDy = diff; gy = t }
+        }
+        if (gy != null) { s.t += bestDy; s.b += bestDy }
+        if ((gx != null && gx != lastSnapX) || (gy != null && gy != lastSnapY)) {
+            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        snapX = gx; snapY = gy; lastSnapX = gx; lastSnapY = gy
+    }
+
+    private fun applySnapResize(s: Box, mw: Float, mh: Float) {
+        val tol = 7 * d
+        var gx: Float? = null
+        if (s.resH) {
+            val curX = if (cx == 0) s.l else s.r
+            var best = Float.MAX_VALUE
+            for (t in snapTargetsX(s)) {
+                val diff = t - curX
+                if (abs(diff) < tol && abs(diff) < abs(best)) { best = diff; gx = t }
+            }
+            val gxv = gx
+            if (gxv != null) {
+                if (cx == 0 && s.r - gxv >= mw) s.l = gxv
+                else if (cx == 1 && gxv - s.l >= mw) s.r = gxv
+                else gx = null
+            }
+        }
+        var gy: Float? = null
+        if (s.resV) {
+            val curY = if (cy == 0) s.t else s.b
+            var best = Float.MAX_VALUE
+            for (t in snapTargetsY(s)) {
+                val diff = t - curY
+                if (abs(diff) < tol && abs(diff) < abs(best)) { best = diff; gy = t }
+            }
+            val gyv = gy
+            if (gyv != null) {
+                if (cy == 0 && s.b - gyv >= mh) s.t = gyv
+                else if (cy == 1 && gyv - s.t >= mh) s.b = gyv
+                else gy = null
+            }
+        }
+        snapX = gx; snapY = gy; lastSnapX = gx; lastSnapY = gy
+    }
+
+    private fun drawSnapGuides(c: Canvas, w: Float, h: Float) {
+        val acc = cfg.color("accent", 1)
+        guideP.color = withAlpha(acc, 165)
+        snapX?.let { c.drawLine(it, 0f, it, h, guideP) }
+        snapY?.let { c.drawLine(0f, it, w, it, guideP) }
+    }
+
+    private fun drawHandles(c: Canvas, l: Float, t: Float, r: Float, b: Float, acc: Int) {
+        handleRing.color = acc
+        for (px in listOf(l, r)) for (py in listOf(t, b)) {
+            c.drawCircle(px, py, 6.5f * d, handleFill)
+            c.drawCircle(px, py, 6.5f * d, handleRing)
         }
     }
 
@@ -515,50 +639,79 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             if (wd.page != pg) continue
             val s = wd === selBox
             wr.set(wd.l, wd.t, wd.r, wd.b)
-            line.color = if (s) acc else 0xAAFFFFFF.toInt()
-            line.strokeWidth = (if (s) 3f else 1.5f) * d
-            c.drawRoundRect(wr, 10 * d, 10 * d, line)
-            if (s) for (px in listOf(wd.l, wd.r)) for (py in listOf(wd.t, wd.b)) c.drawCircle(px, py, 12 * d, dot)
+            line.color = if (s) acc else 0x88FFFFFF.toInt()
+            line.strokeWidth = (if (s) 2f else 1f) * d
+            c.drawRoundRect(wr, 16 * d, 16 * d, line)
+            if (s) drawHandles(c, wd.l, wd.t, wd.r, wd.b, acc)
         }
     }
 
     private fun drawDots(c: Canvas) {
         val n = pageCount()
         if (n < 2 || !cfg.b("dots_on", true)) return
-        val cyy = height - 84 * d
-        val gap = 16 * d
-        val x0 = width / 2f - (n - 1) * gap / 2f
+        val cyy = height - sysBot(this) - 28 * d
+        val baseW = 5 * d
+        val activeW = 16 * d
+        val gap = 7 * d
+        val h = 5 * d
+        var total = 0f
         for (i in 0 until n) {
-            val dist = minOf(abs(i - scrollPos), 1f)
-            dotP.alpha = (255 * (1f - 0.65f * dist)).toInt()
-            c.drawCircle(x0 + i * gap, cyy, (3.5f + 1.5f * (1f - dist)) * d, dotP)
+            val active = (1f - minOf(abs(i - scrollPos), 1f))
+            total += baseW + (activeW - baseW) * active
+        }
+        total += gap * (n - 1)
+        var x = width / 2f - total / 2f
+        for (i in 0 until n) {
+            val active = (1f - minOf(abs(i - scrollPos), 1f))
+            val pw = baseW + (activeW - baseW) * active
+            dotP.alpha = (95 + 150 * active).toInt()
+            wr.set(x, cyy - h / 2f, x + pw, cyy + h / 2f)
+            c.drawRoundRect(wr, h / 2f, h / 2f, dotP)
+            x += pw + gap
         }
     }
 
     private fun drawZones(c: Canvas, pg: Int) {
         val acc = cfg.color("z_color", 1)
-        fill.color = (acc and 0xFFFFFF) or ((cfg.i("z_alpha", 25) * 255 / 100) shl 24)
-        line.color = (acc and 0xFFFFFF) or 0xCC000000.toInt()
-        val ic = (36 * d).toInt()
+        val selAcc = cfg.color("accent", 1)
+        fill.color = withAlpha(acc, cfg.i("z_alpha", 25) * 255 / 100)
+        val ic = (34 * d).toInt()
         for (z in zones) {
             if (z.page != pg) continue
+            val isSel = edit && z === selBox
             val r = RectF(z.l, z.t, z.r, z.b)
-            c.drawRoundRect(r, 12 * d, 12 * d, fill)
-            line.strokeWidth = (if (edit && z === selBox) 4 else 2) * d
-            c.drawRoundRect(r, 12 * d, 12 * d, line)
+            c.drawRoundRect(r, 16 * d, 16 * d, fill)
+            line.color = if (isSel) acc else withAlpha(acc, 185)
+            line.strokeWidth = (if (isSel) 2.2f else 1.25f) * d
+            c.drawRoundRect(r, 16 * d, 16 * d, line)
             c.save(); c.clipRect(r)
-            var x = (z.l + 6 * d).toInt()
-            val y = (z.t + 6 * d).toInt()
-            if (edit && z.dbl == null && z.sgl == null && z.lng == null) c.drawText("empty", z.l + 6 * d, z.t + 22 * d, txt)
-            listOf("2x" to z.dbl, "1x" to z.sgl, "L" to z.lng).forEach { (tag, pkg) ->
+            var x = (z.l + 10 * d).toInt()
+            val y = (z.t + 10 * d).toInt()
+            if (edit && z.dbl == null && z.sgl == null && z.lng == null) {
+                txt.textAlign = Paint.Align.CENTER
+                txt.color = 0xCCF4F4F5.toInt()
+                c.drawText("Tap to assign", r.centerX(), r.centerY() + 4 * d, txt)
+                txt.textAlign = Paint.Align.LEFT
+            }
+            listOf("2×" to z.dbl, "1×" to z.sgl, "L" to z.lng).forEach { (tag, pkg) ->
                 if (pkg != null) {
                     icon(pkg)?.let { dr -> dr.setBounds(x, y, x + ic, y + ic); dr.draw(c) }
-                    if (edit) c.drawText(tag, x.toFloat(), y + ic + 14 * d, txt)
-                    x += ic + (8 * d).toInt()
+                    if (edit) {
+                        val tw = txt.measureText(tag)
+                        val px = x + ic / 2f
+                        val py = y + ic + 10 * d
+                        wr.set(px - tw / 2f - 5 * d, py - 7.5f * d, px + tw / 2f + 5 * d, py + 7.5f * d)
+                        c.drawRoundRect(wr, 7.5f * d, 7.5f * d, tagBg)
+                        txt.textAlign = Paint.Align.CENTER
+                        txt.color = 0xFFF4F4F5.toInt()
+                        c.drawText(tag, px, py + 3.8f * d, txt)
+                        txt.textAlign = Paint.Align.LEFT
+                    }
+                    x += ic + (10 * d).toInt()
                 }
             }
             c.restore()
-            if (edit && z === selBox) for (px in listOf(z.l, z.r)) for (py in listOf(z.t, z.b)) c.drawCircle(px, py, 12 * d, dot)
+            if (isSel) drawHandles(c, z.l, z.t, z.r, z.b, selAcc)
         }
     }
 
