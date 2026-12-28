@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     lateinit var look: Look
     lateinit var stats: Stats
     lateinit var editor: WidgetEditor
+    private lateinit var bMore: TextView
+    private lateinit var barRow: LinearLayout
     lateinit var advanced: AdvancedPanel
     private lateinit var store: GestureStore
     private lateinit var top: LinearLayout
@@ -124,7 +126,7 @@ class MainActivity : Activity() {
         tvPage.setTextColor(th.text)
         hint.setTextColor(th.sub)
 
-        for (b in listOf(bPrev, bNext, bAddZ, bAddW)) {
+        for (b in listOf(bMore, bPrev, bNext, bAddZ, bAddW)) {
             b.setTextColor(th.text)
             b.background = rippleBg(th.cardAlt, th.ripple, 12f, d, th.line, 1f)
         }
@@ -180,25 +182,18 @@ class MainActivity : Activity() {
         nativeLayer = NativeLayer(this)
         root.addView(nativeLayer, FrameLayout.LayoutParams(-1, -1))
 
-        // Floating glass top toolbar for edit mode
+        // Collapsible toolbar: a small arrow that unfolds the actions left to right
         top = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(6), dp(6))
             visibility = View.GONE
         }
-        val navRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        bPrev = pillBtn("‹") { zv.goTo(zv.cur() - 1) }.apply { textSize = 18f; setPadding(dp(14), dp(6), dp(14), dp(6)) }
-        tvPage = TextView(this).apply { textSize = 14f; typeface = medium(); gravity = Gravity.CENTER }
-        bNext = pillBtn("›") { zv.goTo(zv.cur() + 1) }.apply { textSize = 18f; setPadding(dp(14), dp(6), dp(14), dp(6)) }
-        navRow.addView(bPrev, LinearLayout.LayoutParams(dp(48), -2))
-        navRow.addView(tvPage, LinearLayout.LayoutParams(0, -2, 1f))
-        navRow.addView(bNext, LinearLayout.LayoutParams(dp(48), -2))
-        top.addView(navRow)
-
-        dTop1 = View(this)
-        top.addView(dTop1, LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)).apply { setMargins(dp(4), dp(8), dp(4), dp(8)) })
-
-        val row2 = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        bMore = pillBtn(">") { barOpen = !barOpen; showBar() }.apply { textSize = 18f }
+        top.addView(bMore, LinearLayout.LayoutParams(dp(44), -2))
+        barRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
+        bPrev = pillBtn("\u2039") { zv.goTo(zv.cur() - 1) }
+        tvPage = TextView(this).apply { textSize = 12f; typeface = medium(); setPadding(dp(6), 0, dp(6), 0) }
+        bNext = pillBtn("\u203A") { zv.goTo(zv.cur() + 1) }
         bAddZ = pillBtn("+ Zone") { zv.addZone() }
         bAddW = pillBtn("+ Widget") {
             UiDialogs.menu(this, cfg, "Add widget", listOf("Clock…", "Battery card", "Date card", "App widget…")) { i ->
@@ -216,16 +211,15 @@ class MainActivity : Activity() {
             }
         }
         bDone = pillBtn("Done") { zv.setEditMode(false) }
-        val g = dp(6)
-        row2.addView(bAddZ, LinearLayout.LayoutParams(0, -2, 1.05f).apply { rightMargin = g })
-        row2.addView(bAddW, LinearLayout.LayoutParams(0, -2, 1.15f).apply { rightMargin = g })
-        row2.addView(bClear, LinearLayout.LayoutParams(0, -2, 0.85f).apply { rightMargin = g })
-        row2.addView(bDone, LinearLayout.LayoutParams(0, -2, 0.9f))
-        top.addView(row2)
-        dTop2 = View(this).apply { visibility = View.GONE }
-        top.addView(dTop2)
-        root.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP).apply {
-            setMargins(dp(12), dp(36), dp(12), 0)
+        for (v in listOf<View>(bAddZ, bAddW, bClear, bDone, bPrev, tvPage, bNext))
+            barRow.addView(v, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(6) })
+        top.addView(android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(barRow)
+        }, LinearLayout.LayoutParams(-2, -2))
+        dTop1 = View(this); dTop2 = View(this)
+        root.addView(top, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(10), dp(36), dp(10), 0)
         })
 
         // Floating glass bottom inspector for edit mode
@@ -331,6 +325,8 @@ class MainActivity : Activity() {
         styleEditChrome()
 
         zv.onChange = { refreshUi() }
+        zv.onCorner = { b, x, y -> showPopup(b, x, y) }
+        zv.onTouchStart = { hidePopup() }
         zv.onSwipeUp = { if (cfg.b("dr_on", true)) drawer.open() }
         zv.onSwipeDown = { expandNotifications() }
         zv.onDrawerDrag = { off -> drawer.dragOpen(off) }
@@ -443,6 +439,77 @@ class MainActivity : Activity() {
         zv.invalidate()
     }
 
+    private var barOpen = false
+    private var popup: View? = null
+
+    private fun showBar() {
+        bMore.text = if (barOpen) "<" else ">"
+        barRow.visibility = if (barOpen) View.VISIBLE else View.GONE
+        if (!barOpen) return
+        for (i in 0 until barRow.childCount) barRow.getChildAt(i).apply {
+            alpha = 0f; translationX = -dp(30).toFloat()
+            animate().alpha(1f).translationX(0f).setStartDelay(i * 30L).setDuration(220)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.6f)).start()
+        }
+    }
+
+    private fun hidePopup() {
+        popup?.let { (it.parent as? FrameLayout)?.removeView(it) }
+        popup = null
+    }
+
+    private fun showPopup(box: Box, x: Float, y: Float) {
+        hidePopup()
+        val th = Th(cfg.b("dark", true))
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = roundedBg(th.glass, 14f, df(), th.lineStrong, 1f)
+            elevation = dp(8).toFloat()
+        }
+        fun item(label: String, on: Boolean, color: Int, f: () -> Unit) {
+            menu.addView(TextView(this).apply {
+                text = if (on) "\u2713 $label" else label
+                textSize = 13f; typeface = medium(); setTextColor(color)
+                setPadding(dp(12), dp(9), dp(14), dp(9))
+                background = rippleBg(android.graphics.Color.TRANSPARENT, th.ripple, 10f, df())
+                setOnClickListener { hidePopup(); f() }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        when (box) {
+            is Zone -> {
+                item("Single tap", box.sgl != null, th.text) { bSgl.performClick() }
+                item("Double tap", box.dbl != null, th.text) { bDbl.performClick() }
+                item("Normal app", box.app != null, th.text) { bNorm.performClick() }
+            }
+            is Widget -> item("Customize", false, th.text) { bWid.performClick() }
+            is NativeWidget -> if (canReconfigure(box)) item("Settings", false, th.text) { bNatCfg.performClick() }
+        }
+        item("Delete", false, th.danger) { zv.deleteSelected() }
+
+        menu.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val w = menu.measuredWidth; val h = menu.measuredHeight
+        val root = zv.parent as FrameLayout
+        val gap = dp(8)
+        // open away from the zone; flip to the other side when there is no room
+        var left = if (x <= (box.l + box.r) / 2) x.toInt() - w - gap else x.toInt() + gap
+        if (left < 0) left = x.toInt() + gap
+        if (left + w > root.width) left = x.toInt() - w - gap
+        left = left.coerceIn(0, maxOf(0, root.width - w))
+        val upper = y <= (box.t + box.b) / 2
+        val tp = (if (upper) y.toInt() else y.toInt() - h).coerceIn(dp(32), maxOf(dp(32), root.height - h - dp(32)))
+        root.addView(menu, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.LEFT).apply {
+            leftMargin = left; topMargin = tp
+        })
+        popup = menu
+        menu.pivotX = (x - left).coerceIn(0f, w.toFloat())
+        menu.pivotY = (y - tp).coerceIn(0f, h.toFloat())
+        menu.scaleX = 0.3f; menu.scaleY = 0.3f; menu.alpha = 0f
+        menu.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
+            .setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
+        zv.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+    }
+
     private fun refreshUi() {
         if (!zv.edit) collapsed = false
         val st = sysTop(top)
@@ -453,10 +520,11 @@ class MainActivity : Activity() {
         (bDone2.layoutParams as FrameLayout.LayoutParams).topMargin = st + dp(10)
 
         top.visibility = if (zv.edit && !collapsed) View.VISIBLE else View.GONE
-        panel.visibility = if (zv.edit && !collapsed) View.VISIBLE else View.GONE
-        bShow.visibility = if (zv.edit && collapsed) View.VISIBLE else View.GONE
-        bDone2.visibility = if (zv.edit && collapsed) View.VISIBLE else View.GONE
-        tvPage.text = "Screen ${zv.cur() + 1} / ${zv.pageCount()}"
+        panel.visibility = View.GONE
+        bShow.visibility = View.GONE
+        bDone2.visibility = View.GONE
+        tvPage.text = "${zv.cur() + 1}/${zv.pageCount()}"
+        if (!zv.edit) { barOpen = false; barRow.visibility = View.GONE; bMore.text = ">"; hidePopup() }
 
         val z = zv.sel
         val wd = zv.selW
@@ -827,6 +895,7 @@ class MainActivity : Activity() {
         when {
             picker.visibility == View.VISIBLE -> picker.close()
             editor.visibility == View.VISIBLE -> editor.close()
+            popup != null -> hidePopup()
             advanced.isOpen -> advanced.back()
             recorder.visibility == View.VISIBLE -> recorder.visibility = View.GONE
             settings.visibility == View.VISIBLE -> settings.visibility = View.GONE

@@ -271,6 +271,7 @@ class SettingsPanel(private val a: Activity, private val cfg: Cfg,
             slider(g, "Icon size", "dr_icon", 56, 36, 80, " dp")
             sep(g)
             toggle(g, "Show labels", "dr_names", true)
+            toggle(g, "Open keyboard automatically", "dr_kb", true)
             sep(g)
             slider(g, "Backdrop opacity", "dr_dim", 90, 40, 100, "%")
         }

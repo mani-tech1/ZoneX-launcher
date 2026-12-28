@@ -410,7 +410,7 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
             .withEndAction {
                 setLayerType(View.LAYER_TYPE_NONE, null)
                 translationY = 0f; alpha = 1f
-                if (openIt) showKb() else { visibility = View.GONE; closing = false }
+                if (openIt) { if (cfg.b("dr_kb", true)) showKb() } else { visibility = View.GONE; closing = false }
             }.start()
     }
 

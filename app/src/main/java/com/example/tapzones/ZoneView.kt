@@ -31,6 +31,8 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     val zones = mutableListOf<Zone>()
     var edit = false
     var selBox: Box? = null
+    var onCorner: ((Box, Float, Float) -> Unit)? = null
+    var onTouchStart: (() -> Unit)? = null
     val sel: Zone? get() = selBox as? Zone
     val selW: Widget? get() = selBox as? Widget
     val selN: NativeWidget? get() = selBox as? NativeWidget
@@ -420,6 +422,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             sx = x; sy = y; t0 = e.eventTime; holdFired = false; moved = false; holdLevel = 0; hintText = null
         }
         if (!edit) return normalTouch(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) onTouchStart?.invoke()
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 mode = 0; lx = x; ly = y
@@ -429,7 +432,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                     for (ix in 0..1) for (iy in 0..1) {
                         val px = if (ix == 0) s.l else s.r
                         val py = if (iy == 0) s.t else s.b
-                        if (abs(x - px) < r && abs(y - py) < r) { mode = 2; cx = ix; cy = iy; return true }
+                        if (abs(x - px) < r && abs(y - py) < r) { mode = 2; cx = ix; cy = iy; lx = x; ly = y; return true }
                     }
                 }
                 val h = hitBox(x, y)
@@ -442,6 +445,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
             MotionEvent.ACTION_MOVE -> {
                 if (abs(x - sx) > slop || abs(y - sy) > slop) { removeCallbacks(setRun); removeCallbacks(advRun); hintText = null; holdLevel = 0 }
                 val s = selBox ?: return true
+                if (mode == 2 && abs(x - sx) <= slop && abs(y - sy) <= slop) return true
                 val dx = x - lx; val dy = y - ly; lx = x; ly = y
                 val min = (if (s is Widget) 60 else 48) * d
                 if (mode == 1) {
@@ -462,6 +466,9 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
                 if (e.actionMasked == MotionEvent.ACTION_UP && holdLevel >= 2) { finishHold(); return true }
                 val sn = selBox
                 if (sn is NativeWidget && mode != 0) onNativeGeom?.invoke(sn, true)
+                if (e.actionMasked == MotionEvent.ACTION_UP && mode == 2 && sn != null &&
+                    abs(x - sx) <= slop && abs(y - sy) <= slop)
+                    onCorner?.invoke(sn, if (cx == 0) sn.l else sn.r, if (cy == 0) sn.t else sn.b)
                 save(); mode = 0; invalidate()
             }
         }
