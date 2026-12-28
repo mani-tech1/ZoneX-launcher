@@ -1,5 +1,8 @@
 package com.example.tapzones
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.StateListAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -14,6 +17,7 @@ import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.*
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.*
@@ -131,8 +135,16 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
             box.addView(tv)
         }
         box.tag = VH(iv, tv)
+        box.stateListAnimator = StateListAnimator().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), scaleTo(box, 0.88f))
+            addState(intArrayOf(), scaleTo(box, 1f))
+        }
         return box
     }
+
+    private fun scaleTo(v: View, s: Float) = ObjectAnimator.ofPropertyValuesHolder(
+        v, PropertyValuesHolder.ofFloat(View.SCALE_X, s), PropertyValuesHolder.ofFloat(View.SCALE_Y, s)
+    ).apply { duration = 120; interpolator = OvershootInterpolator(2f) }
 
     private fun build() {
         box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
@@ -378,7 +390,6 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         val s = cfg.i("dr_cols", 4).toString() + "|" + cfg.i("dr_icon", 56) + "|" + cfg.b("dr_names", true) + "|" + th.dark
         if (s != sig) { sig = s; grid.numColumns = cfg.i("dr_cols", 4); grid.adapter = ad }
         launching = false; closing = false
-        if (cache == null) cache = loadApps(a)
         refreshHidden()
         et.setText("")
         query = ""
@@ -394,12 +405,22 @@ class DrawerPanel(private val a: Activity, private val cfg: Cfg,
         closing = !openIt
         setLayerType(View.LAYER_TYPE_HARDWARE, null)
         animate().translationY(target).alpha(if (openIt) 1f else 0f)
-            .setDuration(dur).setInterpolator(DecelerateInterpolator(1.3f))
+            .setDuration(if (openIt) dur + 80 else dur)
+            .setInterpolator(if (openIt) OvershootInterpolator(0.6f) else DecelerateInterpolator(1.3f))
             .withEndAction {
                 setLayerType(View.LAYER_TYPE_NONE, null)
                 translationY = 0f; alpha = 1f
                 if (openIt) showKb() else { visibility = View.GONE; closing = false }
             }.start()
+    }
+
+    fun hideNow() {
+        if (!isOpen) return
+        removeCallbacks(autoRun)
+        animate().cancel()
+        setLayerType(View.LAYER_TYPE_NONE, null)
+        visibility = View.GONE; translationY = 0f; alpha = 1f
+        closing = false; dragOpening = false; dragging = false
     }
 
     fun open() {

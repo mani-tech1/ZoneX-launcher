@@ -15,6 +15,7 @@ import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
 import android.widget.Toast
 import org.json.JSONArray
 import org.json.JSONObject
@@ -168,7 +169,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         if (!animate) { setScroll(t.toFloat()); onChange?.invoke(); return }
         val va = ValueAnimator.ofFloat(scrollPos, t.toFloat())
         va.duration = cfg.i("pg_ms", 280).toLong()
-        va.interpolator = DecelerateInterpolator(1.5f)
+        va.interpolator = OvershootInterpolator(0.7f)
         va.addUpdateListener { setScroll(it.animatedValue as Float) }
         va.addListener(object : AnimatorListenerAdapter() {
             override fun onAnimationEnd(animation: Animator) { onChange?.invoke() }
@@ -273,7 +274,7 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
     private fun open(pkg: String) {
         if (cfg.b("z_vib", true)) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         val i = pm.getLaunchIntentForPackage(pkg)
-        if (i != null) { stats.hit(pkg, "zone"); a.startActivity(i) }
+        if (i != null) { stats.hit(pkg, "zone"); a.startActivity(i, launchOptions(a)) }
         else Toast.makeText(a, "App not found", Toast.LENGTH_SHORT).show()
     }
 
@@ -304,7 +305,10 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         pending?.let { removeCallbacks(it) }; pending = null
         lastZone = z; lastTime = now
         val s = z.sgl
-        if (s != null) {
+        if (s != null && z.dbl == null) {
+            lastZone = null
+            open(s)
+        } else if (s != null) {
             val r = Runnable { pending = null; open(s) }
             pending = r; postDelayed(r, dt)
         }
@@ -606,6 +610,8 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         }
     }
 
+    private val gradients = HashMap<Triple<Int, Int, Float>, Shader>()
+
     private fun drawBg(c: Canvas, pg: Int, w: Float, h: Float) {
         val pl = look.pages[pg] ?: return
         val c1 = resolveColor(pl.c1)
@@ -613,7 +619,10 @@ class ZoneView(private val a: Activity, private val cfg: Cfg, private val store:
         if (pl.mode == 1) {
             bgP.shader = null; bgP.color = c1; c.drawRect(0f, 0f, w, h, bgP)
         } else if (pl.mode == 2) {
-            bgP.shader = LinearGradient(0f, 0f, 0f, h, c1, c2, Shader.TileMode.CLAMP)
+            bgP.shader = gradients.getOrPut(Triple(c1, c2, h)) {
+                if (gradients.size > 24) gradients.clear()
+                LinearGradient(0f, 0f, 0f, h, c1, c2, Shader.TileMode.CLAMP)
+            }
             c.drawRect(0f, 0f, w, h, bgP); bgP.shader = null
         }
         if (pl.dim > 0) { bgP.shader = null; bgP.color = Color.argb(pl.dim * 255 / 100, 0, 0, 0); c.drawRect(0f, 0f, w, h, bgP) }

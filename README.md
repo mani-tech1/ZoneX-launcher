@@ -36,7 +36,7 @@ No internet. No ads. No tracking.
 
 ## 📲 How to Install
 1) Open the Releases section of this repo.
-Under the latest release, download app-debug.apk from Assets.
+Under the latest release, download app-release.apk from Assets.
 2) Open the downloaded file and tap Install (allow "Install unknown apps" if your phone asks).
 3) Press Home and choose Tap Zones as your default home app.
 4) Google Play Protect may warn about apps installed outside the Play Store. This is expected for self-built apps.

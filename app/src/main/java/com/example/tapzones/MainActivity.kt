@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.*
 import org.json.JSONArray
@@ -90,7 +91,8 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private fun launchPkg(pkg: String, src: String) {
         val i = packageManager.getLaunchIntentForPackage(pkg)
-        if (i != null) { stats.hit(pkg, src); startActivity(i) } else toast("App not found")
+        if (i != null) { stats.hit(pkg, src); startActivity(i, launchOptions(this)) }
+        else { drawer.close(); toast("App not found") }
     }
 
     private fun pillBtn(t: String, f: () -> Unit) = TextView(this).apply {
@@ -292,7 +294,7 @@ class MainActivity : Activity() {
         root.addView(bDone2, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { topMargin = dp(36); rightMargin = dp(12) })
 
         drawer = DrawerPanel(this, cfg,
-            { pkg -> drawer.close(); launchPkg(pkg, "list") },
+            { pkg -> launchPkg(pkg, "list") },
             { pkg -> drawer.close(); guard("lock_edit", false) { zv.setEditMode(true); zv.addZone(pkg) } },
             { drawer.close(); guard("lock_adv", true) { showVault() } })
         root.addView(drawer, FrameLayout.LayoutParams(-1, -1))
@@ -367,12 +369,33 @@ class MainActivity : Activity() {
         try { host.startListening() } catch (e: Exception) { }
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        Touch.x = ev.rawX.toInt(); Touch.y = ev.rawY.toInt()
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private var wasAway = false
+
+    private fun bounceHome() {
+        for (v in listOf<View>(zv, nativeLayer)) {
+            v.animate().cancel()
+            v.scaleX = 0.92f; v.scaleY = 0.92f; v.alpha = 0.4f
+            v.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(320)
+                .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
+        }
+    }
+
     override fun onStop() {
+        wasAway = true
+        drawer.hideNow()
         try { host.stopListening() } catch (e: Exception) { }
         super.onStop()
     }
 
-    override fun onResume() { super.onResume(); h.post(tick); drawer.preload() }
+    override fun onResume() {
+        super.onResume(); h.post(tick); drawer.preload()
+        if (wasAway) { wasAway = false; bounceHome() }
+    }
     override fun onPause() { super.onPause(); h.removeCallbacks(tick) }
 
     override fun onNewIntent(intent: Intent?) {
